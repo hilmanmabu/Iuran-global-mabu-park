@@ -39,6 +39,7 @@ import {
   parseBlokInput,
 } from './data/wargaData';
 import { useMabuParkData } from './hooks/useMabuParkData';
+import { renderUnbrokenText } from './utils/formatText';
 import mabuParkBackdrop from './assets/images/mabu_park_backdrop_1798061949386.jpg';
 
 type SectionId = 'ringkasan' | 'daftar-warga' | 'peta-blok';
@@ -358,20 +359,17 @@ export default function App() {
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-contain shrink-0 bg-white/90 p-1 ring-2 ring-white shadow-[0_6px_20px_-6px_rgba(22,101,52,0.22)]"
               />
 
-              <div className="space-y-1.5 min-w-0 w-full max-w-2xl">
+              <div className="space-y-1.5 min-w-0 w-full max-w-3xl">
                 <div className="flex flex-wrap items-center justify-center text-xs font-semibold text-[#15803D]">
                   <span>Perumahan Mabu Park RT. 09 – 10</span>
                 </div>
-                {isOfficer ? (
+                {isOfficer && titleFocused ? (
                   <input
                     type="text"
+                    autoFocus
                     maxLength={100}
                     aria-label="Edit judul program berjalan"
-                    value={titleFocused ? titleDraft : activeProgram.nama}
-                    onFocus={() => {
-                      setTitleFocused(true);
-                      setTitleDraft(activeProgram.nama);
-                    }}
+                    value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
                     onBlur={() => {
                       setTitleFocused(false);
@@ -398,11 +396,25 @@ export default function App() {
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-full text-center text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] bg-transparent border border-transparent hover:border-[#C8D6CC] focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none rounded-xl px-2 py-1 transition-colors"
+                    className="w-full text-center text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] bg-white border border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none rounded-xl px-2 py-1 transition-colors"
                   />
+                ) : isOfficer ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitleDraft(activeProgram.nama);
+                      setTitleFocused(true);
+                    }}
+                    title="Klik untuk edit judul program berjalan"
+                    className="w-full rounded-xl px-2 py-1 border border-transparent hover:border-[#C8D6CC] hover:bg-white/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                  >
+                    <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-tight text-[#111A15] text-balance">
+                      {renderUnbrokenText(activeProgram.nama)}
+                    </h1>
+                  </button>
                 ) : (
-                  <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] break-words">
-                    {activeProgram.nama}
+                  <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-tight text-[#111A15] text-balance">
+                    {renderUnbrokenText(activeProgram.nama)}
                   </h1>
                 )}
               </div>
@@ -412,7 +424,8 @@ export default function App() {
             {!isViewingOfficialActive && (
               <div className="mabu-surface rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[#394A40]">
-                  Sedang menampilkan program lain: <strong className="text-[#111A15]">{activeProgram.nama}</strong>
+                  Sedang menampilkan program lain:{' '}
+                  <strong className="text-[#111A15]">{renderUnbrokenText(activeProgram.nama)}</strong>
                 </span>
                 <button
                   type="button"

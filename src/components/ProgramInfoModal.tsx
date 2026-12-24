@@ -19,6 +19,7 @@ import {
   formatDisplayBlok,
   formatRupiah,
 } from '../data/wargaData';
+import { renderUnbrokenText } from '../utils/formatText';
 
 interface ProgramInfoModalProps {
   open: boolean;
@@ -157,8 +158,8 @@ export function ProgramInfoModal({
                     <span className="font-normal text-[#4D5E53]">· {program.periode}</span>
                   )}
                 </div>
-                <h3 className="mt-1 text-base font-bold text-[#111A15] break-words">
-                  {program.nama}
+                <h3 className="mt-1 text-base font-bold text-[#111A15] leading-snug">
+                  {renderUnbrokenText(program.nama)}
                 </h3>
 
                 {/* Compact 1-row summary when minimized */}

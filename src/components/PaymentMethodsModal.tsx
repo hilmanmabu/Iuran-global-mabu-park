@@ -20,6 +20,7 @@ import {
   PaymentMethodType,
 } from '../data/wargaData';
 import { PaymentMethodInput } from '../hooks/useMabuParkData';
+import { renderUnbrokenText } from '../utils/formatText';
 
 interface PaymentMethodsModalProps {
   open: boolean;
@@ -230,14 +231,14 @@ export function PaymentMethodsModal({
             aria-label="QRIS Mushola Al-Ikhlas Perum Mabu Park"
             className="rounded-xl border border-[#CBE0D2] bg-[#F7FBF8] overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-[#E1ECE4] flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-[#E1ECE4] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <QrCode className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-bold text-[#111A15] truncate">
-                    QRIS Mushola Al-Ikhlas
+                  <h3 className="text-xs sm:text-sm font-bold text-[#111A15]">
+                    {renderUnbrokenText('QRIS Mushola Al-Ikhlas')}
                   </h3>
-                  <p className="text-[11px] text-[#5A6B60] truncate">
+                  <p className="text-[11px] text-[#5A6B60]">
                     Scan dari semua aplikasi bank &amp; dompet digital
                   </p>
                 </div>

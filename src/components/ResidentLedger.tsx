@@ -30,6 +30,7 @@ import {
   parseBlokInput,
 } from '../data/wargaData';
 import { InlinePaymentPatch, PaymentInput } from '../hooks/useMabuParkData';
+import { renderUnbrokenText } from '../utils/formatText';
 
 interface QuickPickerRequest {
   kind: 'iuran' | 'keterangan';
@@ -1063,9 +1064,9 @@ export function ResidentLedger({
       <div className="flex flex-col items-center sm:flex-row sm:items-center justify-between gap-3">
         <h2
           id="daftar-warga-heading"
-          className="text-base sm:text-xl font-bold tracking-tight text-[#111A15] text-center sm:text-left"
+          className="text-base sm:text-xl font-bold tracking-tight text-[#111A15] text-center sm:text-left text-balance"
         >
-          Daftar Warga — {program.labelSingkat}
+          Daftar Warga — {renderUnbrokenText(program.labelSingkat)}
         </h2>
 
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5">
