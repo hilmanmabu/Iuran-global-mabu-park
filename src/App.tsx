@@ -363,7 +363,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-center text-xs font-semibold text-[#15803D]">
                   <span>Perumahan Mabu Park RT. 09 – 10</span>
                 </div>
-                {isOfficer && titleFocused ? (
+                {isAdmin && titleFocused ? (
                   <input
                     type="text"
                     autoFocus
@@ -398,7 +398,7 @@ export default function App() {
                     }}
                     className="w-full text-center text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] bg-white border border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none rounded-xl px-2 py-1 transition-colors"
                   />
-                ) : isOfficer ? (
+                ) : isAdmin ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -461,6 +461,7 @@ export default function App() {
               selectedPaymentId={selectedPaymentId}
               onSelectPayment={(p) => setSelectedPaymentId(p.id)}
               canEdit={isOfficer}
+              canDelete={isAdmin}
               onAddPayment={() => {
                 setEditingPayment(null);
                 setPaymentModalOpen(true);
@@ -496,7 +497,9 @@ export default function App() {
                       {isAdmin1 || role === 'admin' ? 'Ketua RT' : 'Bendahara'}
                     </p>
                     <p className="text-[#4D5E53]">
-                      Mode Pengurus aktif — kelola pembayaran warga, program iuran, dan penanggung jawab.
+                      {isAdmin
+                        ? 'Mode Ketua RT aktif — kelola iuran warga, program iuran, belanja, dan penanggung jawab.'
+                        : 'Mode Bendahara aktif — akses khusus input dan pembaruan iuran masuk warga.'}
                     </p>
                   </div>
                 </div>
@@ -513,39 +516,43 @@ export default function App() {
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Tambah Warga</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOfficerModalTab('belanja');
-                      setOfficerModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <Receipt className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
-                    <span>Belanja Program ({expenses.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOfficerModalTab('program');
-                      setOfficerModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <FolderKanban className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
-                    <span>Kelola Program ({allPrograms.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOfficerModalTab('pengurus');
-                      setOfficerModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <Users className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
-                    <span>Ketua RT &amp; Bendahara</span>
-                  </button>
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOfficerModalTab('belanja');
+                          setOfficerModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                        <span>Belanja Program ({expenses.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOfficerModalTab('program');
+                          setOfficerModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                      >
+                        <FolderKanban className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                        <span>Kelola Program ({allPrograms.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOfficerModalTab('pengurus');
+                          setOfficerModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                      >
+                        <Users className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                        <span>Ketua RT &amp; Bendahara</span>
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={signOutUser}
@@ -734,7 +741,7 @@ export default function App() {
         isViewingOfficialActive={isViewingOfficialActive}
         payments={payments}
         expenses={expenses}
-        canEdit={isOfficer}
+        canEdit={isAdmin}
         onSelectProgram={(programId) => selectViewedProgram(programId)}
         onActivateProgram={setActiveProgram}
         onCreateNewProgram={() => {
@@ -763,6 +770,7 @@ export default function App() {
         onClose={() => setSelectedPaymentId(null)}
         onSelectWarga={(p) => setSelectedPaymentId(p.id)}
         canEdit={isOfficer}
+        canDelete={isAdmin}
         onEditWarga={(p) => {
           setSelectedPaymentId(null);
           setEditingPayment(p);
@@ -800,8 +808,8 @@ export default function App() {
         onSignInAdmin1={signInAsAdmin1}
       />
 
-      {/* Officer Management Modal (Belanja + Program CRUD + Admin & Bendahara Registry) */}
-      {isOfficer && (
+      {/* Officer Management Modal (Ketua RT Only: Belanja + Program CRUD + Pengurus Registry) */}
+      {isAdmin && (
         <OfficerManagementModal
           open={officerModalOpen}
           initialTab={officerModalTab}

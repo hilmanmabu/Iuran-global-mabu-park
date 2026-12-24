@@ -20,7 +20,7 @@ export function makeDeletedSlotDocId(rt: RtZone, blokGroup: string, nomorRumah: 
   return `del_${cleanRt}_${cleanGroup}_${cleanNum}`.slice(0, 80);
 }
 
-export const IURAN_PRESETS = [50000, 100000, 150000] as const;
+export const IURAN_PRESETS = [50000, 100000, 125000, 150000] as const;
 
 export const KETERANGAN_OPTIONS = [
   'TF QRIS',

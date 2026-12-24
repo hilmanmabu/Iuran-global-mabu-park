@@ -473,7 +473,7 @@ export function OfficerManagementModal({
                 ? 'Masuk sebagai Ketua RT · Akses penuh program iuran, pembayaran, belanja, dan pembuatan akun login pengurus.'
                 : isAdmin
                   ? 'Masuk sebagai Ketua RT · Dapat mengelola program iuran, belanja, dan pembayaran warga.'
-                  : 'Masuk sebagai Bendahara · Dapat mengelola program iuran, belanja, dan pembayaran warga.'}
+                  : 'Masuk sebagai Bendahara · Akses khusus input iuran masuk warga.'}
             </p>
           </div>
           <button
@@ -1245,8 +1245,8 @@ export function OfficerManagementModal({
                             }}
                             className="w-full h-9 px-3 text-xs bg-white border border-[#CED8D0] rounded-lg focus:border-[#166534] focus:outline-none"
                           >
-                            <option value="bendahara">Bendahara (Kelola Iuran &amp; Program)</option>
-                            <option value="admin">Ketua RT (Kelola Iuran &amp; Program)</option>
+                            <option value="bendahara">Bendahara (Hanya Input Iuran Masuk)</option>
+                            <option value="admin">Ketua RT (Kelola Program, Belanja &amp; Iuran)</option>
                           </select>
                         </div>
                         <div className="space-y-1">

@@ -681,7 +681,7 @@ export function useMabuParkData() {
 
   // Helper: Persist initial program into Firestore on first explicit officer write
   const ensureDatabaseSeeded = useCallback(async () => {
-    if (!user || !isOfficer || settings) return;
+    if (!user || !isAdmin || settings) return;
     const now = serverTimestamp();
     const uid = user.uid;
     const actorName = currentOfficerName.slice(0, 80);
@@ -730,12 +730,12 @@ export function useMabuParkData() {
     }
 
     await batch.commit();
-  }, [user, isOfficer, settings, currentOfficerName]);
+  }, [user, isAdmin, settings, currentOfficerName]);
 
   // --- Write Operations ---
   const createProgram = useCallback(
     async (input: ProgramInput, setAsActive: boolean, copyResidents: boolean) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const uid = user.uid;
       const actorName = currentOfficerName.slice(0, 80);
       const programId = slugifyProgramId(input.labelSingkat || input.nama);
@@ -811,12 +811,12 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.CREATE, `programs/${programId}`);
       }
     },
-    [user, isOfficer, currentOfficerName, settings, persistedPayments],
+    [user, isAdmin, currentOfficerName, settings, persistedPayments],
   );
 
   const updateProgram = useCallback(
     async (programId: string, input: ProgramInput) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const cleanPeran = input.daftarPeran
         .map((p) => p.trim().slice(0, 60))
         .filter(Boolean)
@@ -839,12 +839,12 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
   );
 
   const updateProgramTitle = useCallback(
     async (programId: string, nextNama: string) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const cleanNama = nextNama.trim().slice(0, 100);
       if (cleanNama.length < 2) return;
       if (cleanNama === displayProgram.nama) return;
@@ -862,12 +862,12 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isOfficer, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded],
   );
 
   const setActiveProgram = useCallback(
     async (programId: string) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       try {
         await ensureDatabaseSeeded();
         await updateDoc(doc(db, 'settings', 'public'), {
@@ -880,12 +880,12 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, 'settings/public');
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
   );
 
   const deleteProgram = useCallback(
     async (programId: string) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       if (displaySettings.activeProgramId === programId) {
         throw new Error('Aktifkan program lain terlebih dahulu sebelum menghapus program ini.');
       }
@@ -912,7 +912,7 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isOfficer, displaySettings.activeProgramId],
+    [user, isAdmin, displaySettings.activeProgramId],
   );
 
   const savePayment = useCallback(
@@ -1240,7 +1240,7 @@ export function useMabuParkData() {
 
   const deletePayment = useCallback(
     async (programId: string, payment: ResidentPayment) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const isPlaceholder =
         Boolean(payment.isPlaceholder) || payment.id.startsWith(VIRTUAL_PAYMENT_PREFIX);
       const path = `programs/${programId}/payments/${payment.id}`;
@@ -1304,12 +1304,12 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
   );
 
   const saveExpense = useCallback(
     async (programId: string, existingId: string | null, input: ExpenseInput) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const cleanNama = input.namaItem.trim().slice(0, 120);
       if (!cleanNama) return;
 
@@ -1345,12 +1345,12 @@ export function useMabuParkData() {
         );
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
   );
 
   const deleteExpense = useCallback(
     async (programId: string, expenseId: string) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       const path = `programs/${programId}/expenses/${expenseId}`;
       try {
         await ensureDatabaseSeeded();
@@ -1359,35 +1359,26 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isOfficer, ensureDatabaseSeeded],
+    [user, isAdmin, ensureDatabaseSeeded],
   );
 
   const updatePublicOfficerNames = useCallback(
     async (adminName: string, bendaharaName: string) => {
-      if (!user || !isOfficer) return;
+      if (!user || !isAdmin) return;
       try {
         await ensureDatabaseSeeded();
-        if (isAdmin) {
-          await updateDoc(doc(db, 'settings', 'public'), {
-            adminName: adminName.trim().slice(0, 80) || displaySettings.adminName,
-            bendaharaName: bendaharaName.trim().slice(0, 80) || displaySettings.bendaharaName,
-            updatedBy: user.uid,
-            updatedByName: currentOfficerName.slice(0, 80),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(doc(db, 'settings', 'public'), {
-            bendaharaName: bendaharaName.trim().slice(0, 80) || displaySettings.bendaharaName,
-            updatedBy: user.uid,
-            updatedByName: currentOfficerName.slice(0, 80),
-            updatedAt: serverTimestamp(),
-          });
-        }
+        await updateDoc(doc(db, 'settings', 'public'), {
+          adminName: adminName.trim().slice(0, 80) || displaySettings.adminName,
+          bendaharaName: bendaharaName.trim().slice(0, 80) || displaySettings.bendaharaName,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, 'settings/public');
       }
     },
-    [user, isOfficer, isAdmin, currentOfficerName, displaySettings, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, displaySettings, ensureDatabaseSeeded],
   );
 
   const addOfficer = useCallback(

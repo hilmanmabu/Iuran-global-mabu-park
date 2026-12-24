@@ -275,7 +275,7 @@ export function PaymentFormModal({
                   nominalInputRef.current?.focus();
                   nominalInputRef.current?.select();
                 }}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border border-dashed border-[#C5D1C9] bg-white text-[#394A40] hover:border-[#166534] hover:text-[#166534] transition-colors"
+                className="col-span-2 sm:col-span-4 flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border border-dashed border-[#C5D1C9] bg-white text-[#394A40] hover:border-[#166534] hover:text-[#166534] transition-colors"
               >
                 <Pencil className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>Tulis manual</span>

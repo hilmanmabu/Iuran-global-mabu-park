@@ -71,6 +71,7 @@ interface ResidentLedgerProps {
   selectedPaymentId: string | null;
   onSelectPayment: (payment: ResidentPayment) => void;
   canEdit: boolean;
+  canDelete: boolean;
   onAddPayment: () => void;
   onEditPayment: (payment: ResidentPayment) => void;
   onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
@@ -372,6 +373,7 @@ interface InlineEditableRowProps {
   warga: ResidentPayment;
   isSelected: boolean;
   canEdit: boolean;
+  canDelete: boolean;
   onSelectPayment: (payment: ResidentPayment) => void;
   onEditPayment: (payment: ResidentPayment) => void;
   onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
@@ -458,6 +460,7 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
 const InlineEditableRow = memo(function InlineEditableRow({
   warga,
   isSelected,
+  canDelete,
   onSelectPayment,
   onEditPayment,
   onInlineUpdatePayment,
@@ -725,15 +728,17 @@ const InlineEditableRow = memo(function InlineEditableRow({
           >
             <Pencil className="w-3 h-3 md:w-3.5 md:h-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => onDeletePayment(warga)}
-            title="Hapus blok / data warga"
-            aria-label={`Hapus ${ed.displayNama || ed.displayBlok}`}
-            className="p-1 md:p-1.5 text-[#B91C1C] hover:bg-[#FDF2F2] rounded-md md:rounded-lg transition-colors"
-          >
-            <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
-          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onDeletePayment(warga)}
+              title="Hapus blok / data warga"
+              aria-label={`Hapus ${ed.displayNama || ed.displayBlok}`}
+              className="p-1 md:p-1.5 text-[#B91C1C] hover:bg-[#FDF2F2] rounded-md md:rounded-lg transition-colors"
+            >
+              <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
+            </button>
+          )}
         </div>
       </td>
     </tr>
@@ -1017,6 +1022,7 @@ export function ResidentLedger({
   selectedPaymentId,
   onSelectPayment,
   canEdit,
+  canDelete,
   onAddPayment,
   onEditPayment,
   onInlineUpdatePayment,
@@ -1425,6 +1431,7 @@ export function ResidentLedger({
                       warga={warga}
                       isSelected={selectedPaymentId === warga.id}
                       canEdit={canEdit}
+                      canDelete={canDelete}
                       onSelectPayment={onSelectPayment}
                       onEditPayment={onEditPayment}
                       onInlineUpdatePayment={onInlineUpdatePayment}
@@ -1564,16 +1571,18 @@ export function ResidentLedger({
                           >
                             Edit
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeletePayment(warga);
-                            }}
-                            className="text-[#B91C1C] font-medium hover:underline"
-                          >
-                            Hapus
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeletePayment(warga);
+                              }}
+                              className="text-[#B91C1C] font-medium hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1597,7 +1606,7 @@ export function ResidentLedger({
       {/* Shared Click-to-Select Floating Picker for Iuran & Keterangan */}
       {quickPicker && (() => {
         const popoverWidth = 216;
-        const estimatedHeight = quickPicker.kind === 'iuran' ? 218 : 254;
+        const estimatedHeight = quickPicker.kind === 'iuran' ? 256 : 254;
         const left = Math.max(
           12,
           Math.min(quickPicker.anchorRect.left, window.innerWidth - popoverWidth - 12),

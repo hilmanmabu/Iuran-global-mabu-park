@@ -185,15 +185,13 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isVerifiedUser()
         && isValidPublicSettings(incoming())
-        && isOfficer()
+        && isAdmin()
         && existsAfter(/databases/$(database)/documents/programs/$(incoming().activeProgramId));
       allow update: if isVerifiedUser()
         && isValidPublicSettings(incoming())
+        && isAdmin()
         && existsAfter(/databases/$(database)/documents/programs/$(incoming().activeProgramId))
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['activeProgramId', 'adminName', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt']))
-          || (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['activeProgramId', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt']))
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly(['activeProgramId', 'adminName', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -254,20 +252,20 @@ service cloud.firestore {
         && isValidProgram(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
-        && isOfficer();
+        && isAdmin();
       allow update: if isVerifiedUser()
         && isValidId(programId)
         && isValidProgram(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && isOfficer()
+        && isAdmin()
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
           'daftarPeran', 'updatedBy', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser()
         && isValidId(programId)
-        && isOfficer()
+        && isAdmin()
         && (!exists(/databases/$(database)/documents/settings/public)
             || getAfter(/databases/$(database)/documents/settings/public).data.activeProgramId != programId);
 
@@ -300,10 +298,10 @@ service cloud.firestore {
           && isValidId(programId)
           && isValidId(paymentId)
           && exists(/databases/$(database)/documents/programs/$(programId))
-          && isOfficer();
+          && (isAdmin() || (isBendahara() && existing().nama == '__DELETED_SLOT__'));
       }
 
-      // --- Subcollection: /programs/{programId}/expenses/{expenseId} ---
+      // --- Subcollection: /programs/{programId}/expenses/{expenseId} (Managed exclusively by Ketua RT) ---
       match /expenses/{expenseId} {
         allow get: if isValidId(programId)
           && isValidId(expenseId)
@@ -316,14 +314,14 @@ service cloud.firestore {
           && isValidExpense(incoming())
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/programs/$(programId))
-          && isOfficer();
+          && isAdmin();
         allow update: if isVerifiedUser()
           && isValidId(programId)
           && isValidId(expenseId)
           && isValidExpense(incoming())
           && incoming().createdAt == existing().createdAt
           && exists(/databases/$(database)/documents/programs/$(programId))
-          && isOfficer()
+          && isAdmin()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'namaItem', 'nominal', 'keterangan', 'tanggal',
             'updatedBy', 'updatedByName', 'updatedAt'
@@ -332,7 +330,7 @@ service cloud.firestore {
           && isValidId(programId)
           && isValidId(expenseId)
           && exists(/databases/$(database)/documents/programs/$(programId))
-          && isOfficer();
+          && isAdmin();
       }
     }
   }

@@ -17,6 +17,7 @@ interface ResidentDetailDrawerProps {
   onClose: () => void;
   onSelectWarga: (warga: ResidentPayment) => void;
   canEdit: boolean;
+  canDelete: boolean;
   onEditWarga: (warga: ResidentPayment) => void;
   onDeleteWarga: (warga: ResidentPayment) => void;
 }
@@ -28,6 +29,7 @@ export function ResidentDetailDrawer({
   onClose,
   onSelectWarga,
   canEdit,
+  canDelete,
   onEditWarga,
   onDeleteWarga,
 }: ResidentDetailDrawerProps) {
@@ -105,14 +107,16 @@ export function ResidentDetailDrawer({
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Edit</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteWarga(warga)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#B91C1C] bg-white border border-[#EBCACA] hover:bg-[#FDF2F2] rounded-md transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Hapus</span>
-                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteWarga(warga)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#B91C1C] bg-white border border-[#EBCACA] hover:bg-[#FDF2F2] rounded-md transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Hapus</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
