@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  User,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -16,6 +23,7 @@ import {
 } from 'firebase/firestore';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  FIREBASE_PROJECT_ID,
   OperationType,
   admin1GoogleProvider,
   auth,
@@ -464,10 +472,101 @@ export function useMabuParkData() {
     return unsub;
   }, [authReady, isAdmin1]);
 
+  // Handle Google Sign-In redirect result (fallback when browser blocks popups on mobile/custom domain)
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const result = await getRedirectResult(auth);
+        if (!active || !result?.user) return;
+        const intent = window.sessionStorage.getItem('mabu_auth_intent');
+        window.sessionStorage.removeItem('mabu_auth_intent');
+
+        const emailLower = result.user.email?.toLowerCase() ?? '';
+        if (!emailLower || !result.user.emailVerified) {
+          setUser(null);
+          setRole(null);
+          setOfficerProfile(null);
+          setAuthError(
+            'Login ditolak. Akun Google belum terverifikasi atau tidak terdaftar pada daftar Ketua RT. 10.',
+          );
+          await signOut(auth);
+          return;
+        }
+
+        if (intent === 'admin1' && emailLower !== BOOTSTRAPPED_ADMIN_EMAIL) {
+          setUser(null);
+          setRole(null);
+          setOfficerProfile(null);
+          setAuthError(
+            `Login ditolak. Akses Ketua RT. 10 hanya dapat menggunakan email ${BOOTSTRAPPED_ADMIN_EMAIL}.`,
+          );
+          await signOut(auth);
+          return;
+        }
+
+        const isBootstrap = emailLower === BOOTSTRAPPED_ADMIN_EMAIL;
+        if (!isBootstrap) {
+          const officerSnap = await getDoc(doc(db, 'officers', emailToOfficerId(emailLower)));
+          if (!officerSnap.exists()) {
+            setUser(null);
+            setRole(null);
+            setOfficerProfile(null);
+            setAuthError(
+              `Login ditolak. Akun Google ${emailLower} tidak ada di daftar yang ditambahkan oleh Ketua RT. 10.`,
+            );
+            await signOut(auth);
+          }
+        }
+      } catch (err) {
+        if (!active) return;
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        if (code === 'auth/unauthorized-domain') {
+          const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+          setAuthError(
+            `Domain "${host}" belum diizinkan di Firebase Authentication. Tambahkan "${host}" di Firebase Console (${FIREBASE_PROJECT_ID}) → Authentication → Settings → Authorized domains.`,
+          );
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // --- Auth Actions ---
   const clearAuthError = useCallback(() => {
     setAuthError(null);
   }, []);
+
+  const getFirebaseAuthCode = (err: unknown): string => {
+    if (typeof err === 'object' && err !== null && 'code' in err) {
+      return String((err as { code?: unknown }).code ?? '');
+    }
+    return '';
+  };
+
+  const formatGoogleAuthError = (err: unknown, fallback: string): string | null => {
+    const code = getFirebaseAuthCode(err);
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return null;
+    }
+    if (code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+      return `Domain "${host}" belum didaftarkan di Firebase Authentication. Tambahkan "${host}" pada Firebase Console (${FIREBASE_PROJECT_ID}) → Authentication → Settings → Authorized domains.`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Koneksi internet bermasalah saat menghubungi Google. Periksa jaringan Anda lalu coba lagi.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.';
+    }
+    return code ? `${fallback} (${code})` : fallback;
+  };
 
   const signInWithGoogle = useCallback(async () => {
     setSigningIn(true);
@@ -502,10 +601,29 @@ export function useMabuParkData() {
         }
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Gagal masuk dengan akun Google. Silakan coba lagi.');
+      const code = getFirebaseAuthCode(err);
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          window.sessionStorage.setItem('mabu_auth_intent', 'officer');
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMsg = formatGoogleAuthError(
+            redirectErr,
+            'Gagal mengalihkan ke halaman login Google.',
+          );
+          if (redirectMsg) setAuthError(redirectMsg);
+          return;
+        }
       }
+      const friendly = formatGoogleAuthError(
+        err,
+        'Gagal masuk dengan akun Google. Silakan coba lagi.',
+      );
+      if (friendly) setAuthError(friendly);
     } finally {
       setSigningIn(false);
     }
@@ -528,10 +646,29 @@ export function useMabuParkData() {
         return;
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal masuk sebagai Ketua RT.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Gagal masuk dengan akun Google Ketua RT. Silakan coba lagi.');
+      const code = getFirebaseAuthCode(err);
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          window.sessionStorage.setItem('mabu_auth_intent', 'admin1');
+          await signInWithRedirect(auth, admin1GoogleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMsg = formatGoogleAuthError(
+            redirectErr,
+            'Gagal mengalihkan ke halaman login Google Ketua RT.',
+          );
+          if (redirectMsg) setAuthError(redirectMsg);
+          return;
+        }
       }
+      const friendly = formatGoogleAuthError(
+        err,
+        'Gagal masuk dengan akun Google Ketua RT. Silakan coba lagi.',
+      );
+      if (friendly) setAuthError(friendly);
     } finally {
       setSigningIn(false);
     }
