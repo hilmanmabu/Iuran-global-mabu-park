@@ -90,7 +90,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [rtFilter, setRtFilter] = useState<'semua' | RtZone>('semua');
   const [blokGroupFilter, setBlokGroupFilter] = useState<string>('semua');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('semua');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('sudah');
   const [sortField, setSortField] = useState<SortField>('blok');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [viewMode, setViewMode] = useState<ViewMode>('tabel');
@@ -158,13 +158,13 @@ export default function App() {
     searchQuery.trim() !== '' ||
     rtFilter !== 'semua' ||
     blokGroupFilter !== 'semua' ||
-    statusFilter !== 'semua';
+    statusFilter !== 'sudah';
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setRtFilter('semua');
     setBlokGroupFilter('semua');
-    setStatusFilter('semua');
+    setStatusFilter('sudah');
   };
 
   const handleSortChange = (field: SortField) => {
