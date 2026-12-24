@@ -26,7 +26,6 @@ export function SummaryStrip({
   const totalRumah = payments.length;
   const totalTarget = totalRumah * program.targetPerRumah;
   const totalTerkumpul = payments.reduce((sum, w) => sum + w.totalIuran, 0);
-  const sisaDana = Math.max(0, totalTarget - totalTerkumpul);
   const persenTerkumpul =
     totalTarget > 0 ? Math.min(100, Math.round((totalTerkumpul / totalTarget) * 1000) / 10) : 0;
 
@@ -129,14 +128,6 @@ export function SummaryStrip({
               <p className="text-xl sm:text-3xl font-bold tracking-tight font-mono tabular-nums text-[#111A15] break-words">
                 {formatRupiah(totalTerkumpul)}
               </p>
-              <div className="text-xs text-[#5A6B60] space-y-0.5 tabular-nums">
-                <p className="break-words">
-                  Target <span className="font-mono font-medium text-[#2A3830]">{formatRupiah(totalTarget)}</span>
-                </p>
-                <p className="break-words">
-                  Kurang <span className="font-mono font-medium text-[#926B20]">{formatRupiah(sisaDana)}</span>
-                </p>
-              </div>
             </div>
           </div>
 
