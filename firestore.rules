@@ -1,0 +1,339 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 120;
+    }
+
+    function officerDocId() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'hilmanmabu@gmail.com';
+    }
+
+    function hasOfficerDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/officers/$(officerDocId()));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (hasOfficerDoc() && get(/databases/$(database)/documents/officers/$(officerDocId())).data.role == 'admin');
+    }
+
+    function isBendahara() {
+      return hasOfficerDoc()
+        && get(/databases/$(database)/documents/officers/$(officerDocId())).data.role == 'bendahara';
+    }
+
+    function isOfficer() {
+      return isAdmin() || isBendahara();
+    }
+
+    function isActiveProgram(programId) {
+      return exists(/databases/$(database)/documents/settings/public)
+        && get(/databases/$(database)/documents/settings/public).data.activeProgramId == programId;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 60));
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll(['activeProgramId', 'adminName', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['activeProgramId', 'adminName', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && isValidId(data.activeProgramId)
+        && data.adminName is string && data.adminName.size() >= 1 && data.adminName.size() <= 80
+        && data.bendaharaName is string && data.bendaharaName.size() >= 1 && data.bendaharaName.size() <= 80
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOfficer(data, docId) {
+      return data.keys().hasAll(['email', 'nama', 'role', 'jabatan', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'nama', 'role', 'jabatan', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.email.lower().replace('[^a-z0-9]', '_') == docId
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 80
+        && data.role in ['admin', 'bendahara']
+        && data.jabatan is string && data.jabatan.size() >= 1 && data.jabatan.size() <= 60
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidProgram(data) {
+      return data.keys().hasAll([
+          'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
+          'daftarPeran', 'createdBy', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
+          'daftarPeran', 'createdBy', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 100
+        && data.labelSingkat is string && data.labelSingkat.size() >= 2 && data.labelSingkat.size() <= 40
+        && data.periode is string && data.periode.size() >= 2 && data.periode.size() <= 50
+        && data.deskripsi is string && data.deskripsi.size() <= 400
+        && data.targetPerRumah is number && data.targetPerRumah >= 0 && data.targetPerRumah <= 100000000
+        && isBoundedStringList(data.daftarPeran, 10)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'blokGroup', 'nomorRumah', 'blok', 'rt', 'nama', 'statusBayar',
+          'totalIuran', 'partisipasi', 'catatan', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'blokGroup', 'nomorRumah', 'blok', 'rt', 'nama', 'statusBayar',
+          'totalIuran', 'sumbanganBarang', 'partisipasi', 'catatan', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.blokGroup is string && data.blokGroup.size() >= 1 && data.blokGroup.size() <= 10
+        && data.nomorRumah is string && data.nomorRumah.size() >= 1 && data.nomorRumah.size() <= 10
+        && data.blok is string && data.blok.size() >= 2 && data.blok.size() <= 20
+        && data.rt in ['RT.09', 'RT.10']
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 80
+        && data.statusBayar in ['lunas', 'sebagian', 'belum']
+        && data.totalIuran is number && data.totalIuran >= 0 && data.totalIuran <= 100000000
+        && (!('sumbanganBarang' in data) || (data.sumbanganBarang is string && data.sumbanganBarang.size() <= 160))
+        && isBoundedStringList(data.partisipasi, 10)
+        && data.catatan is string && data.catatan.size() <= 200
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'namaItem', 'nominal', 'keterangan', 'tanggal',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'namaItem', 'nominal', 'keterangan', 'tanggal',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.namaItem is string && data.namaItem.size() >= 1 && data.namaItem.size() <= 120
+        && data.nominal is number && data.nominal >= 0 && data.nominal <= 100000000
+        && data.keterangan is string && data.keterangan.size() <= 200
+        && data.tanggal is string && data.tanggal.size() <= 40
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPaymentMethod(data) {
+      return data.keys().hasAll([
+          'jenis', 'provider', 'nomorAkun', 'atasNama', 'catatan',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'jenis', 'provider', 'nomorAkun', 'atasNama', 'catatan',
+          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.jenis in ['bank', 'ewallet', 'qris']
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60
+        && data.nomorAkun is string && data.nomorAkun.size() >= 1 && data.nomorAkun.size() <= 60
+        && data.atasNama is string && data.atasNama.size() >= 1 && data.atasNama.size() <= 80
+        && data.catatan is string && data.catatan.size() <= 160
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // --- Collection: /settings/public ---
+    match /settings/public {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidPublicSettings(incoming())
+        && isOfficer()
+        && existsAfter(/databases/$(database)/documents/programs/$(incoming().activeProgramId));
+      allow update: if isVerifiedUser()
+        && isValidPublicSettings(incoming())
+        && existsAfter(/databases/$(database)/documents/programs/$(incoming().activeProgramId))
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['activeProgramId', 'adminName', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt']))
+          || (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['activeProgramId', 'bendaharaName', 'updatedBy', 'updatedByName', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Collection: /officers/{officerId} (PII isolated; managed exclusively by Admin 1) ---
+    match /officers/{officerId} {
+      allow get: if isVerifiedUser()
+        && isValidId(officerId)
+        && (officerId == officerDocId() || isBootstrappedAdmin());
+      allow list: if isVerifiedUser() && isBootstrappedAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(officerId)
+        && isValidOfficer(incoming(), officerId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isBootstrappedAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(officerId)
+        && isValidOfficer(incoming(), officerId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && isBootstrappedAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'role', 'jabatan', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(officerId)
+        && isBootstrappedAdmin();
+    }
+
+    // --- Collection: /paymentMethods/{methodId} (Public read; managed exclusively by Ketua RT) ---
+    match /paymentMethods/{methodId} {
+      allow get: if isValidId(methodId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(methodId)
+        && isValidPaymentMethod(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(methodId)
+        && isValidPaymentMethod(incoming())
+        && incoming().createdAt == existing().createdAt
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'jenis', 'provider', 'nomorAkun', 'atasNama', 'catatan',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(methodId)
+        && isAdmin();
+    }
+
+    // --- Collection: /programs/{programId} ---
+    match /programs/{programId} {
+      allow get: if isValidId(programId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(programId)
+        && isValidProgram(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isOfficer();
+      allow update: if isVerifiedUser()
+        && isValidId(programId)
+        && isValidProgram(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && isOfficer()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
+          'daftarPeran', 'updatedBy', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(programId)
+        && isOfficer()
+        && (!exists(/databases/$(database)/documents/settings/public)
+            || getAfter(/databases/$(database)/documents/settings/public).data.activeProgramId != programId);
+
+      // --- Subcollection: /programs/{programId}/payments/{paymentId} ---
+      match /payments/{paymentId} {
+        allow get: if isValidId(programId)
+          && isValidId(paymentId)
+          && exists(/databases/$(database)/documents/programs/$(programId));
+        allow list: if isValidId(programId)
+          && exists(/databases/$(database)/documents/programs/$(programId));
+        allow create: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(paymentId)
+          && isValidPayment(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer();
+        allow update: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(paymentId)
+          && isValidPayment(incoming())
+          && incoming().createdAt == existing().createdAt
+          && exists(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'blokGroup', 'nomorRumah', 'blok', 'rt', 'nama', 'statusBayar',
+            'totalIuran', 'sumbanganBarang', 'partisipasi', 'catatan', 'updatedBy', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(paymentId)
+          && exists(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer();
+      }
+
+      // --- Subcollection: /programs/{programId}/expenses/{expenseId} ---
+      match /expenses/{expenseId} {
+        allow get: if isValidId(programId)
+          && isValidId(expenseId)
+          && exists(/databases/$(database)/documents/programs/$(programId));
+        allow list: if isValidId(programId)
+          && exists(/databases/$(database)/documents/programs/$(programId));
+        allow create: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer();
+        allow update: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming())
+          && incoming().createdAt == existing().createdAt
+          && exists(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'namaItem', 'nominal', 'keterangan', 'tanggal',
+            'updatedBy', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(programId)
+          && isValidId(expenseId)
+          && exists(/databases/$(database)/documents/programs/$(programId))
+          && isOfficer();
+      }
+    }
+  }
+}

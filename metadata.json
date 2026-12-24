@@ -1,0 +1,6 @@
+{
+  "name": "Mabu Park — Iuran & Partisipasi",
+  "description": "Papan informasi publik transparansi iuran warga per blok dan partisipasi program keberlanjutan di lingkungan Mabu Park.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

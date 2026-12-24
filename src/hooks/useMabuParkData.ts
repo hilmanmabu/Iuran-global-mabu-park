@@ -1,0 +1,1418 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  OperationType,
+  admin1GoogleProvider,
+  auth,
+  db,
+  emailToOfficerId,
+  googleProvider,
+  handleFirestoreError,
+} from '../firebase';
+import {
+  DEFAULT_ACTIVE_PROGRAM,
+  DEFAULT_EXPENSES,
+  DEFAULT_PAYMENTS,
+  DEFAULT_PUBLIC_SETTINGS,
+  DELETED_SLOT_SENTINEL,
+  DuesProgram,
+  INITIAL_SEED_PAYMENTS,
+  INITIAL_SEED_PROGRAM,
+  OfficerRecord,
+  OfficerRole,
+  PLACEHOLDER_NAMA_SENTINEL,
+  PaymentMethodRecord,
+  PaymentMethodType,
+  ProgramExpense,
+  PublicSettings,
+  ResidentPayment,
+  RtZone,
+  StatusBayar,
+  VIRTUAL_PAYMENT_PREFIX,
+  compareBlok,
+  normalizeHouseNumber,
+  deriveStatusBayar,
+  findDefaultBlockSlot,
+  formatBlokCode,
+  isDeletedSlotPayment,
+  makeDeletedSlotDocId,
+  makeExpenseDocId,
+  makePaymentDocId,
+  makePaymentMethodDocId,
+  mergePaymentsWithAllBlocks,
+  slugifyProgramId,
+} from '../data/wargaData';
+
+export interface ProgramInput {
+  nama: string;
+  labelSingkat: string;
+  periode: string;
+  deskripsi: string;
+  targetPerRumah: number;
+  daftarPeran: string[];
+}
+
+export interface PaymentInput {
+  blokGroup: string;
+  nomorRumah: string;
+  rt: RtZone;
+  nama: string;
+  statusBayar: StatusBayar;
+  totalIuran: number;
+  sumbanganBarang: string;
+  partisipasi: string[];
+  catatan: string;
+}
+
+export interface ExpenseInput {
+  namaItem: string;
+  nominal: number;
+  keterangan: string;
+  tanggal: string;
+}
+
+export interface PaymentMethodInput {
+  jenis: PaymentMethodType;
+  provider: string;
+  nomorAkun: string;
+  atasNama: string;
+  catatan: string;
+}
+
+export interface InlinePaymentPatch {
+  blokGroup?: string;
+  nomorRumah?: string;
+  rt?: RtZone;
+  nama?: string;
+  totalIuran?: number;
+  sumbanganBarang?: string;
+  catatan?: string;
+  clearPartisipasi?: boolean;
+}
+
+export function useMabuParkData() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [role, setRole] = useState<OfficerRole | null>(null);
+  const [officerProfile, setOfficerProfile] = useState<OfficerRecord | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+
+  const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [activeProgramDoc, setActiveProgramDoc] = useState<DuesProgram | null>(null);
+  const [programLoaded, setProgramLoaded] = useState(false);
+  const [paymentsDoc, setPaymentsDoc] = useState<ResidentPayment[]>([]);
+  const [paymentsLoaded, setPaymentsLoaded] = useState(false);
+  const [expensesDoc, setExpensesDoc] = useState<ProgramExpense[]>([]);
+
+  const [allProgramsDoc, setAllProgramsDoc] = useState<DuesProgram[]>([]);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
+  const [officers, setOfficers] = useState<OfficerRecord[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodRecord[]>([]);
+
+  const isAdmin1 = Boolean(
+    user?.email &&
+      user.emailVerified &&
+      user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+  );
+  const isOfficer = role === 'admin' || role === 'bendahara';
+  const isAdmin = role === 'admin';
+
+  const currentOfficerName =
+    officerProfile?.nama ||
+    user?.displayName ||
+    (isAdmin1 ? 'Ketua RT' : isAdmin ? 'Ketua RT' : 'Bendahara');
+
+  // True when Firestore has not been initialized by an officer yet; public board shows default ongoing program immediately
+  const isUsingDefaultData = settingsLoaded && !settings;
+
+  const displaySettings: PublicSettings = settings ?? DEFAULT_PUBLIC_SETTINGS;
+  const displayProgram: DuesProgram = isUsingDefaultData
+    ? DEFAULT_ACTIVE_PROGRAM
+    : (activeProgramDoc ?? DEFAULT_ACTIVE_PROGRAM);
+  const persistedPayments: ResidentPayment[] = isUsingDefaultData
+    ? DEFAULT_PAYMENTS
+    : paymentsDoc;
+  const displayPayments: ResidentPayment[] = useMemo(
+    () => mergePaymentsWithAllBlocks(persistedPayments),
+    [persistedPayments],
+  );
+  const displayExpenses: ProgramExpense[] = isUsingDefaultData
+    ? DEFAULT_EXPENSES
+    : expensesDoc;
+  const displayAllPrograms: DuesProgram[] =
+    allProgramsDoc.length > 0 ? allProgramsDoc : [DEFAULT_ACTIVE_PROGRAM];
+
+  // 1. Auth listener & strict allowlist RBAC lookup (reject any Google account not added by Ketua RT. 10)
+  useEffect(() => {
+    let unsubSelfOfficer: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      if (unsubSelfOfficer) {
+        unsubSelfOfficer();
+        unsubSelfOfficer = null;
+      }
+
+      if (!firebaseUser) {
+        setUser(null);
+        setRole(null);
+        setOfficerProfile(null);
+        setAuthReady(true);
+        return;
+      }
+
+      if (!firebaseUser.email || !firebaseUser.emailVerified) {
+        setUser(null);
+        setRole(null);
+        setOfficerProfile(null);
+        setAuthError(
+          'Login ditolak. Akun Google belum terverifikasi atau tidak terdaftar pada daftar Ketua RT. 10.',
+        );
+        setAuthReady(true);
+        void signOut(auth);
+        return;
+      }
+
+      const emailLower = firebaseUser.email.toLowerCase();
+      const docId = emailToOfficerId(emailLower);
+      const isBootstrap = emailLower === BOOTSTRAPPED_ADMIN_EMAIL;
+
+      unsubSelfOfficer = onSnapshot(
+        doc(db, 'officers', docId),
+        (officerSnap) => {
+          if (officerSnap.exists()) {
+            const data = officerSnap.data() as Omit<OfficerRecord, 'id'>;
+            const record: OfficerRecord = { id: officerSnap.id, ...data };
+            setUser(firebaseUser);
+            setOfficerProfile(record);
+            setRole(isBootstrap ? 'admin' : record.role);
+            setAuthError(null);
+            setAuthReady(true);
+          } else if (isBootstrap) {
+            setUser(firebaseUser);
+            setOfficerProfile(null);
+            setRole('admin');
+            setAuthError(null);
+            setAuthReady(true);
+          } else {
+            setUser(null);
+            setOfficerProfile(null);
+            setRole(null);
+            setAuthError(
+              (prev) =>
+                prev ||
+                `Login ditolak. Akun Google ${emailLower} tidak ada di daftar yang ditambahkan oleh Ketua RT. 10.`,
+            );
+            setAuthReady(true);
+            void signOut(auth);
+          }
+        },
+        () => {
+          if (isBootstrap) {
+            setUser(firebaseUser);
+            setOfficerProfile(null);
+            setRole('admin');
+            setAuthError(null);
+            setAuthReady(true);
+          } else {
+            setUser(null);
+            setOfficerProfile(null);
+            setRole(null);
+            setAuthError(
+              (prev) =>
+                prev ||
+                `Login ditolak. Akun Google ${emailLower} tidak ada di daftar yang ditambahkan oleh Ketua RT. 10.`,
+            );
+            setAuthReady(true);
+            void signOut(auth);
+          }
+        },
+      );
+    });
+
+    return () => {
+      if (unsubSelfOfficer) unsubSelfOfficer();
+      unsubAuth();
+    };
+  }, []);
+
+  // 2. Public listener: /settings/public
+  useEffect(() => {
+    const ref = doc(db, 'settings', 'public');
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          setSettings(snap.data() as PublicSettings);
+        } else {
+          setSettings(null);
+        }
+        setSettingsLoaded(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, 'settings/public');
+      },
+    );
+    return unsub;
+  }, []);
+
+  const officialActiveProgramId = settings?.activeProgramId ?? null;
+  const activeProgramId = selectedProgramId ?? officialActiveProgramId;
+
+  useEffect(() => {
+    setSelectedProgramId(null);
+  }, [officialActiveProgramId]);
+
+  const selectViewedProgram = useCallback(
+    (programId: string | null) => {
+      if (!programId || programId === officialActiveProgramId) {
+        setSelectedProgramId(null);
+      } else {
+        setSelectedProgramId(programId);
+      }
+    },
+    [officialActiveProgramId],
+  );
+
+  // 3. Public listener: active program document
+  useEffect(() => {
+    if (!activeProgramId) {
+      setActiveProgramDoc(null);
+      setProgramLoaded(true);
+      return;
+    }
+
+    setProgramLoaded(false);
+    const path = `programs/${activeProgramId}`;
+    const unsub = onSnapshot(
+      doc(db, 'programs', activeProgramId),
+      (snap) => {
+        if (snap.exists()) {
+          setActiveProgramDoc({
+            id: snap.id,
+            ...(snap.data() as Omit<DuesProgram, 'id'>),
+          });
+        } else {
+          setActiveProgramDoc(null);
+        }
+        setProgramLoaded(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, path);
+      },
+    );
+    return unsub;
+  }, [activeProgramId]);
+
+  // 4. Public listener: active program's payments subcollection
+  useEffect(() => {
+    if (!activeProgramId || !activeProgramDoc) {
+      setPaymentsDoc([]);
+      setPaymentsLoaded(true);
+      return;
+    }
+
+    setPaymentsLoaded(false);
+    const path = `programs/${activeProgramId}/payments`;
+    const q = query(collection(db, 'programs', activeProgramId, 'payments'), limit(600));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => {
+            const raw = d.data() as Omit<ResidentPayment, 'id'>;
+            const normalizedBlok =
+              raw.blokGroup && raw.nomorRumah
+                ? formatBlokCode(raw.blokGroup, raw.nomorRumah)
+                : raw.blok;
+            return {
+              id: d.id,
+              ...raw,
+              blok: normalizedBlok,
+              sumbanganBarang: typeof raw.sumbanganBarang === 'string' ? raw.sumbanganBarang : '',
+            };
+          })
+          .sort(compareBlok);
+        setPaymentsDoc(list);
+        setPaymentsLoaded(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, path);
+      },
+    );
+    return unsub;
+  }, [activeProgramId, activeProgramDoc]);
+
+  // 4b. Public listener: active program's expenses subcollection
+  useEffect(() => {
+    if (!activeProgramId || !activeProgramDoc) {
+      setExpensesDoc([]);
+      return;
+    }
+
+    const path = `programs/${activeProgramId}/expenses`;
+    const q = query(collection(db, 'programs', activeProgramId, 'expenses'), limit(200));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ProgramExpense, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const tA = a.createdAt?.toMillis?.() ?? 0;
+          const tB = b.createdAt?.toMillis?.() ?? 0;
+          if (tB !== tA) return tB - tA;
+          return a.namaItem.localeCompare(b.namaItem, 'id');
+        });
+        setExpensesDoc(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, path);
+      },
+    );
+    return unsub;
+  }, [activeProgramId, activeProgramDoc]);
+
+  // 5. Public listener: all Mabu Park programs list (read-only for residents, managed by officers)
+  useEffect(() => {
+    const q = query(collection(db, 'programs'), limit(50));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DuesProgram, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const tA = a.createdAt?.toMillis?.() ?? 0;
+          const tB = b.createdAt?.toMillis?.() ?? 0;
+          return tB - tA;
+        });
+        setAllProgramsDoc(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'programs');
+      },
+    );
+    return unsub;
+  }, []);
+
+  // 5b. Public listener: payment methods (rekening bank & dompet digital)
+  useEffect(() => {
+    const q = query(collection(db, 'paymentMethods'), limit(50));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<PaymentMethodRecord, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const tA = a.createdAt?.toMillis?.() ?? 0;
+          const tB = b.createdAt?.toMillis?.() ?? 0;
+          if (tA !== tB) return tA - tB;
+          return a.provider.localeCompare(b.provider, 'id');
+        });
+        setPaymentMethods(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'paymentMethods');
+      },
+    );
+    return unsub;
+  }, []);
+
+  // 6. Admin 1-only listener: officers registry
+  useEffect(() => {
+    if (!authReady || !isAdmin1) {
+      setOfficers([]);
+      return;
+    }
+
+    const q = query(collection(db, 'officers'), limit(50));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<OfficerRecord, 'id'>),
+        }));
+        list.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+        setOfficers(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'officers');
+      },
+    );
+    return unsub;
+  }, [authReady, isAdmin1]);
+
+  // --- Auth Actions ---
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const emailLower = result.user.email?.toLowerCase() ?? '';
+      if (!emailLower || !result.user.emailVerified) {
+        setUser(null);
+        setRole(null);
+        setOfficerProfile(null);
+        setAuthError(
+          'Login ditolak. Akun Google belum terverifikasi atau tidak terdaftar pada daftar Ketua RT. 10.',
+        );
+        await signOut(auth);
+        return;
+      }
+
+      const isBootstrap = emailLower === BOOTSTRAPPED_ADMIN_EMAIL;
+      if (!isBootstrap) {
+        const docId = emailToOfficerId(emailLower);
+        const officerSnap = await getDoc(doc(db, 'officers', docId));
+        if (!officerSnap.exists()) {
+          setUser(null);
+          setRole(null);
+          setOfficerProfile(null);
+          setAuthError(
+            `Login ditolak. Akun Google ${emailLower} tidak ada di daftar yang ditambahkan oleh Ketua RT. 10.`,
+          );
+          await signOut(auth);
+          return;
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError('Gagal masuk dengan akun Google. Silakan coba lagi.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }, []);
+
+  const signInAsAdmin1 = useCallback(async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const result = await signInWithPopup(auth, admin1GoogleProvider);
+      const email = result.user.email?.toLowerCase() ?? '';
+      if (email !== BOOTSTRAPPED_ADMIN_EMAIL || !result.user.emailVerified) {
+        setUser(null);
+        setRole(null);
+        setOfficerProfile(null);
+        setAuthError(
+          `Login ditolak. Akses Ketua RT. 10 hanya dapat menggunakan email ${BOOTSTRAPPED_ADMIN_EMAIL}.`,
+        );
+        await signOut(auth);
+        return;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk sebagai Ketua RT.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError('Gagal masuk dengan akun Google Ketua RT. Silakan coba lagi.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    setAuthError(null);
+    await signOut(auth);
+  }, []);
+
+  // Helper: Persist initial program into Firestore on first explicit officer write
+  const ensureDatabaseSeeded = useCallback(async () => {
+    if (!user || !isOfficer || settings) return;
+    const now = serverTimestamp();
+    const uid = user.uid;
+    const actorName = currentOfficerName.slice(0, 80);
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'programs', INITIAL_SEED_PROGRAM.id), {
+      nama: INITIAL_SEED_PROGRAM.nama,
+      labelSingkat: INITIAL_SEED_PROGRAM.labelSingkat,
+      periode: INITIAL_SEED_PROGRAM.periode,
+      deskripsi: INITIAL_SEED_PROGRAM.deskripsi,
+      targetPerRumah: INITIAL_SEED_PROGRAM.targetPerRumah,
+      daftarPeran: INITIAL_SEED_PROGRAM.daftarPeran,
+      createdBy: uid,
+      updatedBy: uid,
+      updatedByName: actorName,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'settings', 'public'), {
+      activeProgramId: INITIAL_SEED_PROGRAM.id,
+      adminName: DEFAULT_PUBLIC_SETTINGS.adminName,
+      bendaharaName: DEFAULT_PUBLIC_SETTINGS.bendaharaName,
+      updatedBy: uid,
+      updatedByName: actorName,
+      updatedAt: now,
+    });
+
+    for (const sample of INITIAL_SEED_PAYMENTS) {
+      batch.set(doc(db, 'programs', INITIAL_SEED_PROGRAM.id, 'payments', sample.id), {
+        blokGroup: sample.blokGroup,
+        nomorRumah: sample.nomorRumah,
+        blok: formatBlokCode(sample.blokGroup, sample.nomorRumah),
+        rt: sample.rt,
+        nama: sample.nama,
+        statusBayar: sample.statusBayar,
+        totalIuran: sample.totalIuran,
+        sumbanganBarang: sample.sumbanganBarang,
+        partisipasi: sample.partisipasi,
+        catatan: sample.catatan,
+        updatedBy: uid,
+        updatedByName: actorName,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+  }, [user, isOfficer, settings, currentOfficerName]);
+
+  // --- Write Operations ---
+  const createProgram = useCallback(
+    async (input: ProgramInput, setAsActive: boolean, copyResidents: boolean) => {
+      if (!user || !isOfficer) return;
+      const uid = user.uid;
+      const actorName = currentOfficerName.slice(0, 80);
+      const programId = slugifyProgramId(input.labelSingkat || input.nama);
+      const cleanPeran = input.daftarPeran
+        .map((p) => p.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 10);
+
+      const now = serverTimestamp();
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'programs', programId), {
+          nama: input.nama.trim().slice(0, 100),
+          labelSingkat: input.labelSingkat.trim().slice(0, 40),
+          periode: input.periode.trim().slice(0, 50),
+          deskripsi: input.deskripsi.trim().slice(0, 400),
+          targetPerRumah: Math.max(0, Math.min(100000000, Math.round(input.targetPerRumah))),
+          daftarPeran: cleanPeran,
+          createdBy: uid,
+          updatedBy: uid,
+          updatedByName: actorName,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        if (setAsActive || !settings) {
+          const settingsRef = doc(db, 'settings', 'public');
+          if (settings) {
+            batch.update(settingsRef, {
+              activeProgramId: programId,
+              updatedBy: uid,
+              updatedByName: actorName,
+              updatedAt: now,
+            });
+          } else {
+            batch.set(settingsRef, {
+              activeProgramId: programId,
+              adminName: DEFAULT_PUBLIC_SETTINGS.adminName,
+              bendaharaName: DEFAULT_PUBLIC_SETTINGS.bendaharaName,
+              updatedBy: uid,
+              updatedByName: actorName,
+              updatedAt: now,
+            });
+          }
+        }
+
+        if (copyResidents && persistedPayments.length > 0) {
+          const toCopy = persistedPayments.filter((r) => !isDeletedSlotPayment(r)).slice(0, 450);
+          for (const resident of toCopy) {
+            const newPayId = makePaymentDocId(resident.blokGroup, resident.nomorRumah);
+            batch.set(doc(db, 'programs', programId, 'payments', newPayId), {
+              blokGroup: resident.blokGroup.slice(0, 10),
+              nomorRumah: resident.nomorRumah.slice(0, 10),
+              blok: resident.blok.slice(0, 20),
+              rt: resident.rt,
+              nama: (resident.nama.trim() || PLACEHOLDER_NAMA_SENTINEL).slice(0, 80),
+              statusBayar: 'belum',
+              totalIuran: 0,
+              sumbanganBarang: '',
+              partisipasi: [],
+              catatan: '',
+              updatedBy: uid,
+              updatedByName: actorName,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        }
+
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `programs/${programId}`);
+      }
+    },
+    [user, isOfficer, currentOfficerName, settings, persistedPayments],
+  );
+
+  const updateProgram = useCallback(
+    async (programId: string, input: ProgramInput) => {
+      if (!user || !isOfficer) return;
+      const cleanPeran = input.daftarPeran
+        .map((p) => p.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 10);
+      const path = `programs/${programId}`;
+      try {
+        await ensureDatabaseSeeded();
+        await updateDoc(doc(db, 'programs', programId), {
+          nama: input.nama.trim().slice(0, 100),
+          labelSingkat: input.labelSingkat.trim().slice(0, 40),
+          periode: input.periode.trim().slice(0, 50),
+          deskripsi: input.deskripsi.trim().slice(0, 400),
+          targetPerRumah: Math.max(0, Math.min(100000000, Math.round(input.targetPerRumah))),
+          daftarPeran: cleanPeran,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+  );
+
+  const updateProgramTitle = useCallback(
+    async (programId: string, nextNama: string) => {
+      if (!user || !isOfficer) return;
+      const cleanNama = nextNama.trim().slice(0, 100);
+      if (cleanNama.length < 2) return;
+      if (cleanNama === displayProgram.nama) return;
+
+      const path = `programs/${programId}`;
+      try {
+        await ensureDatabaseSeeded();
+        await updateDoc(doc(db, 'programs', programId), {
+          nama: cleanNama,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [user, isOfficer, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded],
+  );
+
+  const setActiveProgram = useCallback(
+    async (programId: string) => {
+      if (!user || !isOfficer) return;
+      try {
+        await ensureDatabaseSeeded();
+        await updateDoc(doc(db, 'settings', 'public'), {
+          activeProgramId: programId,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, 'settings/public');
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+  );
+
+  const deleteProgram = useCallback(
+    async (programId: string) => {
+      if (!user || !isOfficer) return;
+      if (displaySettings.activeProgramId === programId) {
+        throw new Error('Aktifkan program lain terlebih dahulu sebelum menghapus program ini.');
+      }
+      const path = `programs/${programId}`;
+      try {
+        const paySnap = await getDocs(
+          query(collection(db, 'programs', programId, 'payments'), limit(480)),
+        );
+        if (!paySnap.empty) {
+          const batch = writeBatch(db);
+          paySnap.docs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
+        const expSnap = await getDocs(
+          query(collection(db, 'programs', programId, 'expenses'), limit(200)),
+        );
+        if (!expSnap.empty) {
+          const batch = writeBatch(db);
+          expSnap.docs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
+        await deleteDoc(doc(db, 'programs', programId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isOfficer, displaySettings.activeProgramId],
+  );
+
+  const savePayment = useCallback(
+    async (
+      programId: string,
+      existingId: string | null,
+      input: PaymentInput,
+      previousPayment?: ResidentPayment | null,
+    ) => {
+      if (!user || !isOfficer) return;
+      const cleanGroup = input.blokGroup.replace('-S', '').trim().toUpperCase().slice(0, 10);
+      const cleanNum = normalizeHouseNumber(input.nomorRumah).slice(0, 10);
+      const cleanBlok = formatBlokCode(cleanGroup, cleanNum).slice(0, 20);
+      const cleanPeran = input.partisipasi
+        .map((p) => p.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 10);
+
+      const now = serverTimestamp();
+      const actorName = currentOfficerName.slice(0, 80);
+
+      const baseFields = {
+        blokGroup: cleanGroup,
+        nomorRumah: cleanNum,
+        blok: cleanBlok,
+        rt: input.rt,
+        nama: (input.nama.trim() || PLACEHOLDER_NAMA_SENTINEL).slice(0, 80),
+        statusBayar: input.statusBayar,
+        totalIuran: Math.max(0, Math.min(100000000, Math.round(input.totalIuran))),
+        sumbanganBarang: input.sumbanganBarang.trim().slice(0, 160),
+        partisipasi: cleanPeran,
+        catatan: input.catatan.trim().slice(0, 200),
+        updatedBy: user.uid,
+        updatedByName: actorName,
+        updatedAt: now,
+      };
+
+      const isRealExisting =
+        Boolean(existingId) && !existingId?.startsWith(VIRTUAL_PAYMENT_PREFIX);
+
+      try {
+        await ensureDatabaseSeeded();
+        const batch = writeBatch(db);
+
+        if (isRealExisting && existingId) {
+          batch.update(doc(db, 'programs', programId, 'payments', existingId), baseFields);
+        } else {
+          const newId = makePaymentDocId(cleanGroup, cleanNum);
+          batch.set(doc(db, 'programs', programId, 'payments', newId), {
+            ...baseFields,
+            createdAt: now,
+          });
+        }
+
+        // If target slot was previously tombstoned as deleted, remove its tombstone
+        const targetDefaultSlot = findDefaultBlockSlot(input.rt, cleanGroup, cleanNum);
+        if (targetDefaultSlot) {
+          const targetDelId = makeDeletedSlotDocId(
+            targetDefaultSlot.rt,
+            targetDefaultSlot.blokGroup,
+            targetDefaultSlot.nomorRumah,
+          );
+          if (paymentsDoc.some((p) => p.id === targetDelId)) {
+            batch.delete(doc(db, 'programs', programId, 'payments', targetDelId));
+          }
+        }
+
+        // If editing moved a row away from its previous default block slot, tombstone the old slot
+        if (previousPayment) {
+          const prevCleanGroup = previousPayment.blokGroup.replace('-S', '').trim().toUpperCase();
+          const prevCleanNum = previousPayment.nomorRumah.trim().toUpperCase();
+          const movedSlot =
+            prevCleanGroup !== cleanGroup ||
+            prevCleanNum !== cleanNum.toUpperCase() ||
+            previousPayment.rt !== input.rt;
+          if (movedSlot) {
+            const oldDefaultSlot = findDefaultBlockSlot(
+              previousPayment.rt,
+              previousPayment.blokGroup,
+              previousPayment.nomorRumah,
+            );
+            if (oldDefaultSlot) {
+              const oldDelId = makeDeletedSlotDocId(
+                oldDefaultSlot.rt,
+                oldDefaultSlot.blokGroup,
+                oldDefaultSlot.nomorRumah,
+              );
+              const alreadyTombstoned = paymentsDoc.some((p) => p.id === oldDelId);
+              const hasOtherActiveOnOldSlot = paymentsDoc.some(
+                (p) =>
+                  !isDeletedSlotPayment(p) &&
+                  p.id !== existingId &&
+                  p.rt === oldDefaultSlot.rt &&
+                  p.blokGroup.replace('-S', '').trim().toUpperCase() === oldDefaultSlot.blokGroup &&
+                  p.nomorRumah.trim().toUpperCase() === oldDefaultSlot.nomorRumah.toUpperCase(),
+              );
+              if (!alreadyTombstoned && !hasOtherActiveOnOldSlot) {
+                batch.set(doc(db, 'programs', programId, 'payments', oldDelId), {
+                  blokGroup: oldDefaultSlot.blokGroup.slice(0, 10),
+                  nomorRumah: oldDefaultSlot.nomorRumah.slice(0, 10),
+                  blok: formatBlokCode(oldDefaultSlot.blokGroup, oldDefaultSlot.nomorRumah).slice(0, 20),
+                  rt: oldDefaultSlot.rt,
+                  nama: DELETED_SLOT_SENTINEL,
+                  statusBayar: 'belum',
+                  totalIuran: 0,
+                  sumbanganBarang: '',
+                  partisipasi: [],
+                  catatan: '',
+                  updatedBy: user.uid,
+                  updatedByName: actorName,
+                  createdAt: now,
+                  updatedAt: now,
+                });
+              }
+            }
+          }
+        }
+
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          isRealExisting ? OperationType.UPDATE : OperationType.CREATE,
+          `programs/${programId}/payments/${existingId ?? 'new'}`,
+        );
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+  );
+
+  const quickUpdatePaymentStatus = useCallback(
+    async (programId: string, payment: ResidentPayment, nextStatus: StatusBayar, target: number) => {
+      if (!user || !isOfficer) return;
+      let nextAmount = payment.totalIuran;
+      if (nextStatus === 'lunas') {
+        nextAmount = target;
+      } else if (nextStatus === 'belum') {
+        nextAmount = 0;
+      } else if (nextAmount <= 0 || nextAmount >= target) {
+        nextAmount = Math.round(target / 2);
+      }
+
+      const path = `programs/${programId}/payments/${payment.id}`;
+      try {
+        await ensureDatabaseSeeded();
+        await updateDoc(doc(db, 'programs', programId, 'payments', payment.id), {
+          statusBayar: nextStatus,
+          totalIuran: nextAmount,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+  );
+
+  const inlineUpdatePayment = useCallback(
+    async (
+      programId: string,
+      payment: ResidentPayment,
+      patch: InlinePaymentPatch,
+      targetPerRumah: number,
+    ) => {
+      if (!user || !isOfficer) return;
+
+      const isPlaceholder =
+        Boolean(payment.isPlaceholder) || payment.id.startsWith(VIRTUAL_PAYMENT_PREFIX);
+
+      const nextBlokGroup =
+        patch.blokGroup !== undefined
+          ? patch.blokGroup.replace('-S', '').trim().toUpperCase().slice(0, 10)
+          : payment.blokGroup;
+      const nextNomorRumah =
+        patch.nomorRumah !== undefined
+          ? normalizeHouseNumber(patch.nomorRumah).slice(0, 10)
+          : payment.nomorRumah;
+      const nextBlok = formatBlokCode(nextBlokGroup, nextNomorRumah).slice(0, 20);
+      const nextRt = patch.rt !== undefined ? patch.rt : payment.rt;
+      const rawNextNama =
+        patch.nama !== undefined
+          ? patch.nama.trim().slice(0, 80)
+          : payment.nama.trim().slice(0, 80);
+      const nextNama = rawNextNama || PLACEHOLDER_NAMA_SENTINEL;
+
+      const nextIuran =
+        patch.totalIuran !== undefined
+          ? Math.max(
+              0,
+              Math.min(100000000, Math.round(Number.isFinite(patch.totalIuran) ? patch.totalIuran : 0)),
+            )
+          : payment.totalIuran;
+      const nextBarang =
+        patch.sumbanganBarang !== undefined
+          ? patch.sumbanganBarang.trim().slice(0, 160)
+          : (payment.sumbanganBarang || '');
+      const nextCatatan =
+        patch.catatan !== undefined ? patch.catatan.trim().slice(0, 200) : payment.catatan;
+      const nextPartisipasi = patch.clearPartisipasi ? [] : payment.partisipasi;
+      const nextStatus = deriveStatusBayar(nextIuran, nextBarang, targetPerRumah);
+
+      const currentNamaNormalized = payment.nama.trim() || PLACEHOLDER_NAMA_SENTINEL;
+      const hasChanged =
+        nextBlokGroup !== payment.blokGroup ||
+        nextNomorRumah !== payment.nomorRumah ||
+        nextBlok !== payment.blok ||
+        nextRt !== payment.rt ||
+        nextNama !== currentNamaNormalized ||
+        nextIuran !== payment.totalIuran ||
+        nextBarang !== (payment.sumbanganBarang || '') ||
+        nextCatatan !== payment.catatan ||
+        nextStatus !== payment.statusBayar ||
+        (patch.clearPartisipasi && payment.partisipasi.length > 0);
+
+      if (!hasChanged) return;
+
+      const now = serverTimestamp();
+      const actorName = currentOfficerName.slice(0, 80);
+
+      const updateFields: Record<string, unknown> = {
+        blokGroup: nextBlokGroup,
+        nomorRumah: nextNomorRumah,
+        blok: nextBlok,
+        rt: nextRt,
+        nama: nextNama,
+        totalIuran: nextIuran,
+        sumbanganBarang: nextBarang,
+        statusBayar: nextStatus,
+        catatan: nextCatatan,
+        updatedBy: user.uid,
+        updatedByName: actorName,
+        updatedAt: now,
+      };
+      if (patch.clearPartisipasi || isPlaceholder) {
+        updateFields.partisipasi = nextPartisipasi;
+      }
+
+      try {
+        await ensureDatabaseSeeded();
+        const batch = writeBatch(db);
+        if (isPlaceholder) {
+          const newId = makePaymentDocId(nextBlokGroup, nextNomorRumah);
+          batch.set(doc(db, 'programs', programId, 'payments', newId), {
+            ...updateFields,
+            partisipasi: nextPartisipasi,
+            createdAt: now,
+          });
+        } else {
+          batch.update(doc(db, 'programs', programId, 'payments', payment.id), updateFields);
+        }
+
+        // Remove tombstone if moving onto a previously deleted default slot
+        const targetDefaultSlot = findDefaultBlockSlot(nextRt, nextBlokGroup, nextNomorRumah);
+        if (targetDefaultSlot) {
+          const targetDelId = makeDeletedSlotDocId(
+            targetDefaultSlot.rt,
+            targetDefaultSlot.blokGroup,
+            targetDefaultSlot.nomorRumah,
+          );
+          if (paymentsDoc.some((p) => p.id === targetDelId)) {
+            batch.delete(doc(db, 'programs', programId, 'payments', targetDelId));
+          }
+        }
+
+        // If block identity changed away from a default slot, tombstone the old slot
+        const movedSlot =
+          nextBlokGroup !== payment.blokGroup.replace('-S', '').trim().toUpperCase() ||
+          nextNomorRumah !== payment.nomorRumah.trim().toUpperCase() ||
+          nextRt !== payment.rt;
+        if (movedSlot) {
+          const oldDefaultSlot = findDefaultBlockSlot(
+            payment.rt,
+            payment.blokGroup,
+            payment.nomorRumah,
+          );
+          if (oldDefaultSlot) {
+            const oldDelId = makeDeletedSlotDocId(
+              oldDefaultSlot.rt,
+              oldDefaultSlot.blokGroup,
+              oldDefaultSlot.nomorRumah,
+            );
+            const alreadyTombstoned = paymentsDoc.some((p) => p.id === oldDelId);
+            const hasOtherActiveOnOldSlot = paymentsDoc.some(
+              (p) =>
+                !isDeletedSlotPayment(p) &&
+                p.id !== payment.id &&
+                p.rt === oldDefaultSlot.rt &&
+                p.blokGroup.replace('-S', '').trim().toUpperCase() === oldDefaultSlot.blokGroup &&
+                p.nomorRumah.trim().toUpperCase() === oldDefaultSlot.nomorRumah.toUpperCase(),
+            );
+            if (!alreadyTombstoned && !hasOtherActiveOnOldSlot) {
+              batch.set(doc(db, 'programs', programId, 'payments', oldDelId), {
+                blokGroup: oldDefaultSlot.blokGroup.slice(0, 10),
+                nomorRumah: oldDefaultSlot.nomorRumah.slice(0, 10),
+                blok: formatBlokCode(oldDefaultSlot.blokGroup, oldDefaultSlot.nomorRumah).slice(0, 20),
+                rt: oldDefaultSlot.rt,
+                nama: DELETED_SLOT_SENTINEL,
+                statusBayar: 'belum',
+                totalIuran: 0,
+                sumbanganBarang: '',
+                partisipasi: [],
+                catatan: '',
+                updatedBy: user.uid,
+                updatedByName: actorName,
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+          }
+        }
+
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          isPlaceholder ? OperationType.CREATE : OperationType.UPDATE,
+          `programs/${programId}/payments/${payment.id}`,
+        );
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+  );
+
+  const deletePayment = useCallback(
+    async (programId: string, payment: ResidentPayment) => {
+      if (!user || !isOfficer) return;
+      const isPlaceholder =
+        Boolean(payment.isPlaceholder) || payment.id.startsWith(VIRTUAL_PAYMENT_PREFIX);
+      const path = `programs/${programId}/payments/${payment.id}`;
+      try {
+        await ensureDatabaseSeeded();
+        const batch = writeBatch(db);
+        let hasWrite = false;
+
+        if (!isPlaceholder) {
+          batch.delete(doc(db, 'programs', programId, 'payments', payment.id));
+          hasWrite = true;
+        }
+
+        // If this block belongs to the default site-plan catalog, write a tombstone so it stays deleted
+        const defaultSlot = findDefaultBlockSlot(
+          payment.rt,
+          payment.blokGroup,
+          payment.nomorRumah,
+        );
+        if (defaultSlot) {
+          const delId = makeDeletedSlotDocId(
+            defaultSlot.rt,
+            defaultSlot.blokGroup,
+            defaultSlot.nomorRumah,
+          );
+          const alreadyTombstoned = paymentsDoc.some((p) => p.id === delId);
+          const hasOtherActiveOnSlot = paymentsDoc.some(
+            (p) =>
+              !isDeletedSlotPayment(p) &&
+              p.id !== payment.id &&
+              p.rt === defaultSlot.rt &&
+              p.blokGroup.replace('-S', '').trim().toUpperCase() === defaultSlot.blokGroup &&
+              p.nomorRumah.trim().toUpperCase() === defaultSlot.nomorRumah.toUpperCase(),
+          );
+          if (!alreadyTombstoned && !hasOtherActiveOnSlot) {
+            const now = serverTimestamp();
+            batch.set(doc(db, 'programs', programId, 'payments', delId), {
+              blokGroup: defaultSlot.blokGroup.slice(0, 10),
+              nomorRumah: defaultSlot.nomorRumah.slice(0, 10),
+              blok: formatBlokCode(defaultSlot.blokGroup, defaultSlot.nomorRumah).slice(0, 20),
+              rt: defaultSlot.rt,
+              nama: DELETED_SLOT_SENTINEL,
+              statusBayar: 'belum',
+              totalIuran: 0,
+              sumbanganBarang: '',
+              partisipasi: [],
+              catatan: '',
+              updatedBy: user.uid,
+              updatedByName: currentOfficerName.slice(0, 80),
+              createdAt: now,
+              updatedAt: now,
+            });
+            hasWrite = true;
+          }
+        }
+
+        if (hasWrite) {
+          await batch.commit();
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+  );
+
+  const saveExpense = useCallback(
+    async (programId: string, existingId: string | null, input: ExpenseInput) => {
+      if (!user || !isOfficer) return;
+      const cleanNama = input.namaItem.trim().slice(0, 120);
+      if (!cleanNama) return;
+
+      const baseFields = {
+        namaItem: cleanNama,
+        nominal: Math.max(
+          0,
+          Math.min(100000000, Math.round(Number.isFinite(input.nominal) ? input.nominal : 0)),
+        ),
+        keterangan: input.keterangan.trim().slice(0, 200),
+        tanggal: input.tanggal.trim().slice(0, 40),
+        updatedBy: user.uid,
+        updatedByName: currentOfficerName.slice(0, 80),
+        updatedAt: serverTimestamp(),
+      };
+
+      try {
+        await ensureDatabaseSeeded();
+        if (existingId) {
+          await updateDoc(doc(db, 'programs', programId, 'expenses', existingId), baseFields);
+        } else {
+          const newId = makeExpenseDocId(cleanNama);
+          await setDoc(doc(db, 'programs', programId, 'expenses', newId), {
+            ...baseFields,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          existingId ? OperationType.UPDATE : OperationType.CREATE,
+          `programs/${programId}/expenses/${existingId ?? 'new'}`,
+        );
+      }
+    },
+    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+  );
+
+  const deleteExpense = useCallback(
+    async (programId: string, expenseId: string) => {
+      if (!user || !isOfficer) return;
+      const path = `programs/${programId}/expenses/${expenseId}`;
+      try {
+        await ensureDatabaseSeeded();
+        await deleteDoc(doc(db, 'programs', programId, 'expenses', expenseId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isOfficer, ensureDatabaseSeeded],
+  );
+
+  const updatePublicOfficerNames = useCallback(
+    async (adminName: string, bendaharaName: string) => {
+      if (!user || !isOfficer) return;
+      try {
+        await ensureDatabaseSeeded();
+        if (isAdmin) {
+          await updateDoc(doc(db, 'settings', 'public'), {
+            adminName: adminName.trim().slice(0, 80) || displaySettings.adminName,
+            bendaharaName: bendaharaName.trim().slice(0, 80) || displaySettings.bendaharaName,
+            updatedBy: user.uid,
+            updatedByName: currentOfficerName.slice(0, 80),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'settings', 'public'), {
+            bendaharaName: bendaharaName.trim().slice(0, 80) || displaySettings.bendaharaName,
+            updatedBy: user.uid,
+            updatedByName: currentOfficerName.slice(0, 80),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, 'settings/public');
+      }
+    },
+    [user, isOfficer, isAdmin, currentOfficerName, displaySettings, ensureDatabaseSeeded],
+  );
+
+  const addOfficer = useCallback(
+    async (email: string, nama: string, officerRole: OfficerRole, jabatan: string) => {
+      if (!user || !isAdmin1) return;
+      const cleanEmail = email.trim().toLowerCase().slice(0, 120);
+      const docId = emailToOfficerId(cleanEmail);
+      const path = `officers/${docId}`;
+      try {
+        await setDoc(doc(db, 'officers', docId), {
+          email: cleanEmail,
+          nama: nama.trim().slice(0, 80),
+          role: officerRole,
+          jabatan: jabatan.trim().slice(0, 60),
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    },
+    [user, isAdmin1],
+  );
+
+  const updateOfficer = useCallback(
+    async (officerId: string, nama: string, officerRole: OfficerRole, jabatan: string) => {
+      if (!user || !isAdmin1) return;
+      const path = `officers/${officerId}`;
+      try {
+        await updateDoc(doc(db, 'officers', officerId), {
+          nama: nama.trim().slice(0, 80),
+          role: officerRole,
+          jabatan: jabatan.trim().slice(0, 60),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [user, isAdmin1],
+  );
+
+  const deleteOfficer = useCallback(
+    async (officerId: string) => {
+      if (!user || !isAdmin1) return;
+      const path = `officers/${officerId}`;
+      try {
+        await deleteDoc(doc(db, 'officers', officerId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isAdmin1],
+  );
+
+  // --- Payment Methods Actions (Ketua RT / Admin Only) ---
+  const savePaymentMethod = useCallback(
+    async (existingId: string | null, input: PaymentMethodInput) => {
+      if (!user || !isAdmin) return;
+      const cleanProvider = input.provider.trim().slice(0, 60);
+      const cleanNomor = input.nomorAkun.trim().slice(0, 60);
+      const cleanAtasNama = input.atasNama.trim().slice(0, 80);
+      if (!cleanProvider || !cleanNomor || !cleanAtasNama) return;
+
+      const actorName = currentOfficerName.slice(0, 80);
+      const now = serverTimestamp();
+
+      const baseFields = {
+        jenis: input.jenis,
+        provider: cleanProvider,
+        nomorAkun: cleanNomor,
+        atasNama: cleanAtasNama,
+        catatan: input.catatan.trim().slice(0, 160),
+        updatedBy: user.uid,
+        updatedByName: actorName,
+        updatedAt: now,
+      };
+
+      if (existingId) {
+        const path = `paymentMethods/${existingId}`;
+        try {
+          await updateDoc(doc(db, 'paymentMethods', existingId), baseFields);
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, path);
+        }
+      } else {
+        const docId = makePaymentMethodDocId(cleanProvider);
+        const path = `paymentMethods/${docId}`;
+        try {
+          await setDoc(doc(db, 'paymentMethods', docId), {
+            ...baseFields,
+            createdAt: now,
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, path);
+        }
+      }
+    },
+    [user, isAdmin, currentOfficerName],
+  );
+
+  const deletePaymentMethod = useCallback(
+    async (methodId: string) => {
+      if (!user || !isAdmin) return;
+      const path = `paymentMethods/${methodId}`;
+      try {
+        await deleteDoc(doc(db, 'paymentMethods', methodId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isAdmin],
+  );
+
+  const isLoadingPublic =
+    !settingsLoaded || (Boolean(activeProgramId) && (!programLoaded || !paymentsLoaded));
+
+  return {
+    user,
+    authReady,
+    role,
+    isOfficer,
+    isAdmin,
+    isAdmin1,
+    currentOfficerName,
+    authError,
+    clearAuthError,
+    signingIn,
+    signInWithGoogle,
+    signInAsAdmin1,
+    signOutUser,
+
+    settings: displaySettings,
+    activeProgram: displayProgram,
+    officialActiveProgramId: displaySettings.activeProgramId,
+    isViewingOfficialActive:
+      !selectedProgramId || selectedProgramId === displaySettings.activeProgramId,
+    selectViewedProgram,
+    payments: displayPayments,
+    expenses: displayExpenses,
+    allPrograms: displayAllPrograms,
+    officers,
+    paymentMethods,
+    isLoadingPublic,
+
+    createProgram,
+    updateProgram,
+    updateProgramTitle,
+    setActiveProgram,
+    deleteProgram,
+    savePayment,
+    quickUpdatePaymentStatus,
+    inlineUpdatePayment,
+    deletePayment,
+    saveExpense,
+    deleteExpense,
+    savePaymentMethod,
+    deletePaymentMethod,
+    updatePublicOfficerNames,
+    addOfficer,
+    updateOfficer,
+    deleteOfficer,
+  };
+}

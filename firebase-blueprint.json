@@ -1,0 +1,445 @@
+{
+  "entities": {
+    "PublicSettings": {
+      "title": "PublicSettings",
+      "description": "Public configuration specifying the currently active dues program and public display names of Admin Aplikasi and Bendahara.",
+      "type": "object",
+      "properties": {
+        "activeProgramId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the single currently running dues program."
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of Admin Aplikasi shown publicly."
+        },
+        "bendaharaName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of Bendahara shown publicly."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the officer who last updated public settings."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Name of the officer who last updated public settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "activeProgramId",
+        "adminName",
+        "bendaharaName",
+        "updatedBy",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "Officer": {
+      "title": "Officer",
+      "description": "Authorized Admin Aplikasi or Bendahara account allowed to update dues and programs. Contains private email PII isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Verified lowercase Google account email."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Officer display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "bendahara"],
+          "description": "RBAC role granting management permissions."
+        },
+        "jabatan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Official title such as Admin Aplikasi or Bendahara RT. 09."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who added this officer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when officer was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last officer update."
+        }
+      },
+      "required": [
+        "email",
+        "nama",
+        "role",
+        "jabatan",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuesProgram": {
+      "title": "DuesProgram",
+      "description": "A rotating Mabu Park community dues program (e.g., Iuran 17-an, Maulidan, Rajaban, Bukber).",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full program title."
+        },
+        "labelSingkat": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Short program label."
+        },
+        "periode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Event period string (e.g., Agustus 2026)."
+        },
+        "deskripsi": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "Brief description of the dues program."
+        },
+        "targetPerRumah": {
+          "type": "number",
+          "description": "Target dues amount per house in IDR."
+        },
+        "daftarPeran": {
+          "type": "array",
+          "description": "Bounded list (max 10) of participation roles for this program."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Immutable UID of the creator."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the last editor."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the last editor."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": [
+        "nama",
+        "labelSingkat",
+        "periode",
+        "deskripsi",
+        "targetPerRumah",
+        "daftarPeran",
+        "createdBy",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResidentPayment": {
+      "title": "ResidentPayment",
+      "description": "Payment and participation record of a resident house lot within a specific Mabu Park dues program.",
+      "type": "object",
+      "properties": {
+        "blokGroup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "Official Mabu Park block code from the site plan (e.g., A1, B1, F, G, O, V1, W)."
+        },
+        "nomorRumah": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "House lot number within the block (e.g., 1, 1a, 12)."
+        },
+        "blok": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "description": "Combined lot label (e.g., B1-1, F-5, O-12)."
+        },
+        "rt": {
+          "type": "string",
+          "enum": ["RT.09", "RT.10"],
+          "description": "RT zone based on the official Mabu Park site plan."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Resident name."
+        },
+        "statusBayar": {
+          "type": "string",
+          "enum": ["lunas", "sebagian", "belum"],
+          "description": "Payment status."
+        },
+        "totalIuran": {
+          "type": "number",
+          "description": "Total amount paid in IDR."
+        },
+        "sumbanganBarang": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Optional goods/in-kind contribution description (e.g., 2 dus air mineral)."
+        },
+        "partisipasi": {
+          "type": "array",
+          "description": "Bounded list (max 10) of participation roles in this program."
+        },
+        "catatan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional note such as payment date or transfer reference."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the officer who last updated this payment."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the officer who last updated this payment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": [
+        "blokGroup",
+        "nomorRumah",
+        "blok",
+        "rt",
+        "nama",
+        "statusBayar",
+        "totalIuran",
+        "partisipasi",
+        "catatan",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProgramExpense": {
+      "title": "ProgramExpense",
+      "description": "Shopping or expense record for a specific Mabu Park dues program.",
+      "type": "object",
+      "properties": {
+        "namaItem": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Purchased item or expense title (e.g., Cat tembok 2 pail)."
+        },
+        "nominal": {
+          "type": "number",
+          "description": "Expense amount in IDR."
+        },
+        "keterangan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional details such as store name, quantity, or notes."
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Optional date label for the purchase."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the officer who last updated this expense."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the officer who last updated this expense."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": [
+        "namaItem",
+        "nominal",
+        "keterangan",
+        "tanggal",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Publicly readable bank account, e-wallet, or alternative QRIS payment destination managed exclusively by Ketua RT.",
+      "type": "object",
+      "properties": {
+        "jenis": {
+          "type": "string",
+          "enum": ["bank", "ewallet", "qris"],
+          "description": "Type of payment channel (bank transfer, digital wallet, or QRIS)."
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Bank or e-wallet name (e.g., BCA, BRI, BSI, DANA, GoPay, OVO)."
+        },
+        "nomorAkun": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Bank account number or digital wallet phone number."
+        },
+        "atasNama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Account holder name."
+        },
+        "catatan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Optional payment instruction or note."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the Ketua RT who last updated this payment method."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the Ketua RT who last updated this payment method."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": [
+        "jenis",
+        "provider",
+        "nomorAkun",
+        "atasNama",
+        "catatan",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/public": {
+      "schema": { "$ref": "#/entities/PublicSettings" },
+      "description": "Public document storing activeProgramId and public names of Admin Aplikasi and Bendahara."
+    },
+    "/officers/{officerId}": {
+      "schema": { "$ref": "#/entities/Officer" },
+      "description": "Private RBAC registry of Admin Aplikasi and Bendahara accounts keyed by sanitized lowercase email."
+    },
+    "/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Publicly readable list of bank accounts and digital wallets for resident dues payments; created, edited, and deleted exclusively by Ketua RT (admin)."
+    },
+    "/programs/{programId}": {
+      "schema": { "$ref": "#/entities/DuesProgram" },
+      "description": "Rotating community dues programs. Public users may read programs; officers may manage all programs."
+    },
+    "/programs/{programId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ResidentPayment" },
+      "description": "Subcollection of resident payment records per dues program. Public users may read; Admin and Bendahara may create, update, and delete."
+    },
+    "/programs/{programId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ProgramExpense" },
+      "description": "Subcollection of shopping/expense records per dues program. Public users may read; Admin and Bendahara may create, update, and delete."
+    }
+  }
+}

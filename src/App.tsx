@@ -1,0 +1,870 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FolderKanban,
+  Home,
+  LogIn,
+  LogOut,
+  MapPin,
+  Plus,
+  QrCode,
+  Receipt,
+  ShieldCheck,
+  TableProperties,
+  Users,
+} from 'lucide-react';
+import { BlockMap } from './components/BlockMap';
+import { LoginModal } from './components/LoginModal';
+import { OfficerManagementModal, OfficerModalTab } from './components/OfficerManagementModal';
+import { PaymentFormModal } from './components/PaymentFormModal';
+import { PaymentMethodsModal } from './components/PaymentMethodsModal';
+import { ProgramInfoModal } from './components/ProgramInfoModal';
+import { ResidentDetailDrawer } from './components/ResidentDetailDrawer';
+import {
+  ResidentLedger,
+  SortDirection,
+  SortField,
+  ViewMode,
+} from './components/ResidentLedger';
+import { SummaryStrip } from './components/SummaryStrip';
+import {
+  MABU_PARK_LOGO,
+  ResidentPayment,
+  RtZone,
+  StatusFilter,
+  compareBlok,
+  formatBlokCode,
+  formatDisplayBlok,
+  isPlaceholderNama,
+  isSudahBayar,
+  parseBlokInput,
+} from './data/wargaData';
+import { useMabuParkData } from './hooks/useMabuParkData';
+import mabuParkBackdrop from './assets/images/mabu_park_backdrop_1798061949386.jpg';
+
+type SectionId = 'ringkasan' | 'daftar-warga' | 'peta-blok';
+
+export default function App() {
+  const {
+    user,
+    role,
+    isOfficer,
+    isAdmin,
+    isAdmin1,
+    currentOfficerName,
+    authError,
+    clearAuthError,
+    signingIn,
+    signInWithGoogle,
+    signInAsAdmin1,
+    signOutUser,
+    settings,
+    activeProgram,
+    officialActiveProgramId,
+    isViewingOfficialActive,
+    selectViewedProgram,
+    payments,
+    expenses,
+    allPrograms,
+    officers,
+    paymentMethods,
+    isLoadingPublic,
+    createProgram,
+    updateProgram,
+    updateProgramTitle,
+    setActiveProgram,
+    deleteProgram,
+    savePayment,
+    inlineUpdatePayment,
+    deletePayment,
+    saveExpense,
+    deleteExpense,
+    savePaymentMethod,
+    deletePaymentMethod,
+    updatePublicOfficerNames,
+    addOfficer,
+    updateOfficer,
+    deleteOfficer,
+  } = useMabuParkData();
+
+  // Filters & view state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [rtFilter, setRtFilter] = useState<'semua' | RtZone>('semua');
+  const [blokGroupFilter, setBlokGroupFilter] = useState<string>('semua');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('semua');
+  const [sortField, setSortField] = useState<SortField>('blok');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [viewMode, setViewMode] = useState<ViewMode>('tabel');
+  const [activeSection, setActiveSection] = useState<SectionId>('daftar-warga');
+
+  // Inline program title edit state (Ketua RT & Bendahara)
+  const [titleFocused, setTitleFocused] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const titleCancelRef = useRef(false);
+
+  // Drawer & modal state
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<ResidentPayment | null>(null);
+  const [pendingDeletePayment, setPendingDeletePayment] = useState<ResidentPayment | null>(null);
+  const [officerModalOpen, setOfficerModalOpen] = useState(false);
+  const [officerModalTab, setOfficerModalTab] = useState<OfficerModalTab>('program');
+  const [officerModalNewProgram, setOfficerModalNewProgram] = useState(false);
+  const [publicProgramInfoOpen, setPublicProgramInfoOpen] = useState(false);
+  const [paymentMethodsModalOpen, setPaymentMethodsModalOpen] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!titleFocused) {
+      setTitleDraft(activeProgram.nama);
+    }
+  }, [activeProgram.nama, titleFocused]);
+
+  // Close login modal automatically once officer signs in successfully
+  useEffect(() => {
+    if (isOfficer && loginModalOpen) {
+      setLoginModalOpen(false);
+    }
+  }, [isOfficer, loginModalOpen]);
+
+  // Track visible section for active Bottom Navigation Dock indicator
+  useEffect(() => {
+    const ids: SectionId[] = ['daftar-warga', 'ringkasan', 'peta-blok'];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id as SectionId);
+        }
+      },
+      { rootMargin: '-18% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] },
+    );
+
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [isLoadingPublic]);
+
+  const selectedPayment = useMemo(
+    () => payments.find((p) => p.id === selectedPaymentId) ?? null,
+    [payments, selectedPaymentId],
+  );
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    rtFilter !== 'semua' ||
+    blokGroupFilter !== 'semua' ||
+    statusFilter !== 'semua';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setRtFilter('semua');
+    setBlokGroupFilter('semua');
+    setStatusFilter('semua');
+  };
+
+  const handleSortChange = (field: SortField) => {
+    if (field === sortField) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDirection(field === 'totalIuran' || field === 'partisipasi' ? 'desc' : 'asc');
+    }
+  };
+
+  const baseFilteredRows = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return payments.filter((warga) => {
+      if (rtFilter !== 'semua' && warga.rt !== rtFilter) {
+        return false;
+      }
+      if (blokGroupFilter !== 'semua' && warga.blokGroup !== blokGroupFilter) {
+        return false;
+      }
+      if (query) {
+        const displayBlok = formatDisplayBlok(warga).toLowerCase();
+        const parsedQueryBlok = parseBlokInput(query);
+        const normalizedQueryBlok = parsedQueryBlok
+          ? formatBlokCode(parsedQueryBlok.blokGroup, parsedQueryBlok.nomorRumah).toLowerCase()
+          : '';
+        const matchesBlok =
+          displayBlok.includes(query) ||
+          warga.blok.toLowerCase().includes(query) ||
+          (normalizedQueryBlok !== '' && displayBlok === normalizedQueryBlok);
+        const matchesGroup = warga.blokGroup.toLowerCase().includes(query);
+        const matchesNama = !isPlaceholderNama(warga.nama) && warga.nama.toLowerCase().includes(query);
+        const matchesBarang = (warga.sumbanganBarang || '').toLowerCase().includes(query);
+        const matchesCatatan = (warga.catatan || '').toLowerCase().includes(query);
+        const matchesPeran = warga.partisipasi.some((p) => p.toLowerCase().includes(query));
+        return (
+          matchesBlok ||
+          matchesGroup ||
+          matchesNama ||
+          matchesBarang ||
+          matchesCatatan ||
+          matchesPeran
+        );
+      }
+      return true;
+    });
+  }, [payments, searchQuery, rtFilter, blokGroupFilter]);
+
+  const groupCounts = useMemo(() => {
+    let sudah = 0;
+    let belum = 0;
+    for (const warga of baseFilteredRows) {
+      if (isSudahBayar(warga)) {
+        sudah += 1;
+      } else {
+        belum += 1;
+      }
+    }
+    return {
+      semua: baseFilteredRows.length,
+      sudah,
+      belum,
+    };
+  }, [baseFilteredRows]);
+
+  const filteredAndSortedRows = useMemo(() => {
+    const filtered = baseFilteredRows.filter((warga) => {
+      if (statusFilter === 'semua') return true;
+      if (statusFilter === 'sudah') return isSudahBayar(warga);
+      if (statusFilter === 'belum') return !isSudahBayar(warga);
+      return warga.statusBayar === statusFilter;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      let comparison = 0;
+      switch (sortField) {
+        case 'blok':
+          comparison = compareBlok(a, b);
+          break;
+        case 'nama': {
+          const nameA = isPlaceholderNama(a.nama) ? '' : a.nama;
+          const nameB = isPlaceholderNama(b.nama) ? '' : b.nama;
+          if (!nameA && nameB) return 1;
+          if (nameA && !nameB) return -1;
+          comparison = nameA.localeCompare(nameB, 'id');
+          break;
+        }
+        case 'totalIuran':
+          comparison = a.totalIuran - b.totalIuran;
+          break;
+        case 'sumbanganBarang':
+          comparison = (a.sumbanganBarang || '').localeCompare(b.sumbanganBarang || '', 'id');
+          break;
+        case 'partisipasi':
+          comparison = a.partisipasi.length - b.partisipasi.length;
+          break;
+      }
+      return sortDirection === 'asc' ? comparison : -comparison;
+    });
+
+    return sorted;
+  }, [baseFilteredRows, statusFilter, sortField, sortDirection]);
+
+  const handleConfirmDeletePayment = async () => {
+    if (!pendingDeletePayment) return;
+    await deletePayment(activeProgram.id, pendingDeletePayment);
+    if (selectedPaymentId === pendingDeletePayment.id) {
+      setSelectedPaymentId(null);
+    }
+    setPendingDeletePayment(null);
+  };
+
+  const handleOpenProgramAction = () => {
+    setPublicProgramInfoOpen(true);
+  };
+
+  return (
+    <div className="relative min-h-screen w-full max-w-full overflow-x-clip flex flex-col mabu-bg-canvas text-[#111A15] pb-24">
+      {/* Layered Mabu Park Botanical & Architectural Background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden"
+      >
+        {/* Subtle Architectural Estate Contour Lines */}
+        <svg
+          className="absolute inset-0 w-full h-full text-[#166534] opacity-[0.055]"
+          viewBox="0 0 1440 900"
+          fill="none"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <path
+            d="M-80 680C180 610 380 760 640 700C900 640 1120 500 1520 560"
+            stroke="currentColor"
+            strokeWidth="1.25"
+          />
+          <path
+            d="M-80 730C210 660 400 810 670 745C940 680 1160 555 1520 620"
+            stroke="currentColor"
+            strokeWidth="1"
+          />
+          <path
+            d="M-80 785C240 720 430 865 710 795C980 730 1190 615 1520 685"
+            stroke="currentColor"
+            strokeWidth="0.9"
+          />
+          <circle cx="1320" cy="790" r="180" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 6" />
+          <circle cx="1320" cy="790" r="125" stroke="currentColor" strokeWidth="0.75" />
+          <circle cx="110" cy="520" r="145" stroke="currentColor" strokeWidth="0.85" strokeDasharray="3 6" />
+        </svg>
+
+        {/* Soft Ambient Botanical Glows */}
+        <div className="absolute -bottom-32 -left-24 w-[360px] h-[360px] rounded-full bg-[#166534]/[0.06] blur-3xl" />
+        <div className="absolute top-[42%] -right-28 w-[340px] h-[340px] rounded-full bg-[#D4A64A]/[0.06] blur-3xl" />
+      </div>
+
+      {/* Scenic Mabu Park Watercolor Horizon Backdrop Behind Header */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-x-0 top-0 z-0 h-[340px] sm:h-[430px] lg:h-[470px] overflow-hidden"
+      >
+        <img
+          src={mabuParkBackdrop}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center opacity-75 sm:opacity-80 scale-[1.01]"
+        />
+        {/* Soft center readability veil so header title and logo stay razor-sharp */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_58%_68%_at_50%_38%,_rgba(242,246,243,0.78)_0%,_rgba(242,246,243,0.34)_56%,_rgba(242,246,243,0.06)_100%)]" />
+        {/* Seamless fade into page canvas */}
+        <div className="absolute inset-x-0 bottom-0 h-44 sm:h-52 bg-gradient-to-b from-transparent via-[#F2F6F3]/75 to-[#F2F6F3]" />
+      </div>
+
+      {/* Main Content — Directly Displays Ongoing Program */}
+      <main className="relative z-10 flex-1 min-w-0 max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-8 space-y-7 sm:space-y-8">
+        {/* Loading Skeleton */}
+        {isLoadingPublic ? (
+          <div className="space-y-6 animate-pulse">
+            <div className="h-28 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
+            <div className="h-72 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
+            <div className="h-44 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
+          </div>
+        ) : (
+          <>
+            {/* 1. Teratas: Judul Program Berjalan */}
+            <header className="min-w-0 w-full flex flex-col items-center text-center gap-3.5 sm:gap-4">
+              <img
+                src={MABU_PARK_LOGO}
+                alt="Logo Warga Perumahan Mabu Park RT. 09 - 10"
+                referrerPolicy="no-referrer"
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-contain shrink-0 bg-white/90 p-1 ring-2 ring-white shadow-[0_6px_20px_-6px_rgba(22,101,52,0.22)]"
+              />
+
+              <div className="space-y-1.5 min-w-0 w-full max-w-2xl">
+                <div className="flex flex-wrap items-center justify-center text-xs font-semibold text-[#15803D]">
+                  <span>Perumahan Mabu Park RT. 09 – 10</span>
+                </div>
+                {isOfficer ? (
+                  <input
+                    type="text"
+                    maxLength={100}
+                    aria-label="Edit judul program berjalan"
+                    value={titleFocused ? titleDraft : activeProgram.nama}
+                    onFocus={() => {
+                      setTitleFocused(true);
+                      setTitleDraft(activeProgram.nama);
+                    }}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onBlur={() => {
+                      setTitleFocused(false);
+                      if (titleCancelRef.current) {
+                        titleCancelRef.current = false;
+                        setTitleDraft(activeProgram.nama);
+                        return;
+                      }
+                      const clean = titleDraft.trim();
+                      if (clean.length >= 2 && clean !== activeProgram.nama) {
+                        void updateProgramTitle(activeProgram.id, clean);
+                      } else {
+                        setTitleDraft(activeProgram.nama);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        titleCancelRef.current = true;
+                        setTitleDraft(activeProgram.nama);
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="w-full text-center text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] bg-transparent border border-transparent hover:border-[#C8D6CC] focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none rounded-xl px-2 py-1 transition-colors"
+                  />
+                ) : (
+                  <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] break-words">
+                    {activeProgram.nama}
+                  </h1>
+                )}
+              </div>
+            </header>
+
+            {/* Notice when viewing another / archived Mabu Park dues program */}
+            {!isViewingOfficialActive && (
+              <div className="mabu-surface rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#394A40]">
+                  Sedang menampilkan program lain: <strong className="text-[#111A15]">{activeProgram.nama}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => selectViewedProgram(null)}
+                  className="px-3 py-1 font-semibold text-[#166534] bg-[#EFF6F1] hover:bg-[#E1EFE5] rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Kembali ke Program Aktif
+                </button>
+              </div>
+            )}
+
+            {/* 2. Kedua: Kolom Daftar Iuran Warga */}
+            <ResidentLedger
+              program={activeProgram}
+              rows={filteredAndSortedRows}
+              totalCount={payments.length}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              rtFilter={rtFilter}
+              onRtFilterChange={setRtFilter}
+              blokGroupFilter={blokGroupFilter}
+              onBlokGroupFilterChange={setBlokGroupFilter}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              groupCounts={groupCounts}
+              sortField={sortField}
+              sortDirection={sortDirection}
+              onSortChange={handleSortChange}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onResetFilters={handleResetFilters}
+              hasActiveFilters={hasActiveFilters}
+              selectedPaymentId={selectedPaymentId}
+              onSelectPayment={(p) => setSelectedPaymentId(p.id)}
+              canEdit={isOfficer}
+              onAddPayment={() => {
+                setEditingPayment(null);
+                setPaymentModalOpen(true);
+              }}
+              onEditPayment={(p) => {
+                setEditingPayment(p);
+                setPaymentModalOpen(true);
+              }}
+              onInlineUpdatePayment={(p, patch) =>
+                inlineUpdatePayment(activeProgram.id, p, patch, activeProgram.targetPerRumah)
+              }
+              onInlineCreatePayment={(input) => savePayment(activeProgram.id, null, input)}
+              onDeletePayment={(p) => setPendingDeletePayment(p)}
+            />
+
+            {/* Auth Error Notice (when Login modal is closed) */}
+            {authError && !loginModalOpen && (
+              <div className="p-4 rounded-2xl bg-[#FDF2F2] border border-[#EBCACA] text-xs font-medium text-[#B91C1C]">
+                {authError}
+              </div>
+            )}
+
+            {/* Officer Toolbar (Appears only after Ketua RT / Bendahara signs in) */}
+            {isOfficer && (
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#EEF6F0] border border-[#C3DEC8] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-white border border-[#CDE2D1] flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-4.5 h-4.5 text-[#166534]" aria-hidden="true" />
+                  </div>
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-semibold text-[#111A15]">
+                      {currentOfficerName} ·{' '}
+                      {isAdmin1 || role === 'admin' ? 'Ketua RT' : 'Bendahara'}
+                    </p>
+                    <p className="text-[#4D5E53]">
+                      Mode Pengurus aktif — kelola pembayaran warga, program iuran, dan penanggung jawab.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPayment(null);
+                      setPaymentModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tambah Warga</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfficerModalTab('belanja');
+                      setOfficerModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <Receipt className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                    <span>Belanja Program ({expenses.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfficerModalTab('program');
+                      setOfficerModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <FolderKanban className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                    <span>Kelola Program ({allPrograms.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfficerModalTab('pengurus');
+                      setOfficerModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+                    <span>Ketua RT &amp; Bendahara</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={signOutUser}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#4D5E53] hover:text-[#111A15] rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Keluar</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 3. Ketiga: Ringkasan Dana & Perbandingan RT. 09 / RT. 10 */}
+            <SummaryStrip
+              program={activeProgram}
+              payments={payments}
+              activeRtFilter={rtFilter}
+              activeStatusFilter={statusFilter}
+              onSelectRt={setRtFilter}
+              onSelectStatus={setStatusFilter}
+            />
+
+            {/* 4. Keempat: Denah & Direktori Blok Mabu Park */}
+            <BlockMap
+              program={activeProgram}
+              payments={payments}
+              activeBlokGroup={blokGroupFilter}
+              onSelectBlokGroup={(blokCode, rt) => {
+                setBlokGroupFilter(blokCode);
+                if (blokCode !== 'semua') {
+                  setRtFilter(rt);
+                }
+              }}
+            />
+          </>
+        )}
+      </main>
+
+      {/* Subtle Civic Footer */}
+      <footer className="relative z-10 max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="pt-6 border-t border-[#DFE6E1] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#68796E]">
+          <div className="flex items-center gap-2.5">
+            <img
+              src={MABU_PARK_LOGO}
+              alt="Logo Mabu Park"
+              referrerPolicy="no-referrer"
+              className="w-6 h-6 rounded-full object-contain shrink-0"
+            />
+            <p>
+              Warga Perumahan Mabu Park RT. 09 – 10 · Kalanganyar, Lebak ·{' '}
+              {activeProgram.labelSingkat}
+            </p>
+          </div>
+          <p>Transparansi Iuran Warga Mabu Park</p>
+        </div>
+      </footer>
+
+      {/* Floating Glassmorphic Bottom Navigation Bar */}
+      <div className="fixed bottom-3 inset-x-0 z-40 px-2.5 sm:px-4 pointer-events-none">
+        <nav
+          aria-label="Bottom Navigation Bar"
+          className="pointer-events-auto max-w-xl w-full mx-auto bg-white/92 backdrop-blur-xl border border-[#D4DFD7] rounded-2xl shadow-[0_8px_30px_-8px_rgba(17,26,21,0.16)] px-1 sm:px-1.5 py-1.5"
+        >
+          <div className="grid grid-cols-6 gap-0.5 sm:gap-1">
+            <a
+              href="#daftar-warga"
+              onClick={() => setActiveSection('daftar-warga')}
+              aria-current={activeSection === 'daftar-warga' ? 'page' : undefined}
+              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                activeSection === 'daftar-warga'
+                  ? 'bg-[#EEF6F0] text-[#15803D] font-semibold'
+                  : 'text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] font-medium'
+              }`}
+            >
+              <TableProperties className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Iuran</span>
+            </a>
+
+            <a
+              href="#ringkasan"
+              onClick={() => setActiveSection('ringkasan')}
+              aria-current={activeSection === 'ringkasan' ? 'page' : undefined}
+              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                activeSection === 'ringkasan'
+                  ? 'bg-[#EEF6F0] text-[#15803D] font-semibold'
+                  : 'text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] font-medium'
+              }`}
+            >
+              <Home className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Ringkasan</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={handleOpenProgramAction}
+              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                officerModalOpen || publicProgramInfoOpen
+                  ? 'bg-[#EEF6F0] text-[#15803D] font-semibold'
+                  : 'text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] font-medium'
+              }`}
+            >
+              <FolderKanban className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Program</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaymentMethodsModalOpen(true)}
+              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                paymentMethodsModalOpen
+                  ? 'bg-[#EEF6F0] text-[#15803D] font-semibold'
+                  : 'text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] font-medium'
+              }`}
+            >
+              <QrCode className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Bayar</span>
+            </button>
+
+            <a
+              href="#peta-blok"
+              onClick={() => setActiveSection('peta-blok')}
+              aria-current={activeSection === 'peta-blok' ? 'page' : undefined}
+              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                activeSection === 'peta-blok'
+                  ? 'bg-[#EEF6F0] text-[#15803D] font-semibold'
+                  : 'text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] font-medium'
+              }`}
+            >
+              <MapPin className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Blok</span>
+            </a>
+
+            {isOfficer ? (
+              <button
+                type="button"
+                onClick={signOutUser}
+                className="min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl text-[#15803D] hover:bg-[#EEF6F0] transition-colors gap-1 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+              >
+                <LogOut className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Keluar</span>
+              </button>
+            ) : user ? (
+              <button
+                type="button"
+                onClick={signOutUser}
+                className="min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl text-[#4D5E53] hover:text-[#111A15] hover:bg-[#F5F8F6] transition-colors gap-1 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+              >
+                <LogOut className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Keluar</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setLoginModalOpen(true)}
+                className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 sm:px-1 rounded-xl transition-colors gap-1 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                  loginModalOpen
+                    ? 'bg-[#EEF6F0] text-[#15803D]'
+                    : 'text-[#15803D] hover:bg-[#EEF6F0]'
+                }`}
+              >
+                <LogIn className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <span className="text-[10px] sm:text-[11px] leading-none truncate max-w-full">Login</span>
+              </button>
+            )}
+          </div>
+        </nav>
+      </div>
+
+      {/* Menu Pembayaran (QRIS Mushola + Rekening Bank & Dompet Digital oleh Ketua RT) */}
+      <PaymentMethodsModal
+        open={paymentMethodsModalOpen}
+        programName={activeProgram.nama}
+        paymentMethods={paymentMethods}
+        canManage={isAdmin}
+        onSaveMethod={savePaymentMethod}
+        onDeleteMethod={deletePaymentMethod}
+        onClose={() => setPaymentMethodsModalOpen(false)}
+      />
+
+      {/* Program Info, Minimize Ongoing & Multi-Program Menu Modal */}
+      <ProgramInfoModal
+        open={publicProgramInfoOpen}
+        program={activeProgram}
+        allPrograms={allPrograms}
+        officialActiveProgramId={officialActiveProgramId}
+        isViewingOfficialActive={isViewingOfficialActive}
+        payments={payments}
+        expenses={expenses}
+        canEdit={isOfficer}
+        onSelectProgram={(programId) => selectViewedProgram(programId)}
+        onActivateProgram={setActiveProgram}
+        onCreateNewProgram={() => {
+          setOfficerModalTab('program');
+          setOfficerModalNewProgram(true);
+          setOfficerModalOpen(true);
+        }}
+        onManagePrograms={() => {
+          setOfficerModalTab('program');
+          setOfficerModalNewProgram(false);
+          setOfficerModalOpen(true);
+        }}
+        onManageExpenses={() => {
+          setOfficerModalTab('belanja');
+          setOfficerModalNewProgram(false);
+          setOfficerModalOpen(true);
+        }}
+        onClose={() => setPublicProgramInfoOpen(false)}
+      />
+
+      {/* Slide-over Resident Detail Drawer */}
+      <ResidentDetailDrawer
+        program={activeProgram}
+        warga={selectedPayment}
+        allPayments={payments}
+        onClose={() => setSelectedPaymentId(null)}
+        onSelectWarga={(p) => setSelectedPaymentId(p.id)}
+        canEdit={isOfficer}
+        onEditWarga={(p) => {
+          setSelectedPaymentId(null);
+          setEditingPayment(p);
+          setPaymentModalOpen(true);
+        }}
+        onDeleteWarga={(p) => setPendingDeletePayment(p)}
+      />
+
+      {/* Add / Edit Resident Payment Modal (Officers Only) */}
+      {isOfficer && (
+        <PaymentFormModal
+          open={paymentModalOpen}
+          program={activeProgram}
+          editingPayment={editingPayment}
+          onClose={() => {
+            setPaymentModalOpen(false);
+            setEditingPayment(null);
+          }}
+          onSubmit={(existingId, input) =>
+            savePayment(activeProgram.id, existingId, input, editingPayment)
+          }
+        />
+      )}
+
+      {/* Menu Login Modal (Pengurus + 7x ketuk mata untuk Ketua RT. 10) */}
+      <LoginModal
+        open={loginModalOpen}
+        signingIn={signingIn}
+        authError={authError}
+        onClose={() => {
+          setLoginModalOpen(false);
+          clearAuthError();
+        }}
+        onSignInOfficer={signInWithGoogle}
+        onSignInAdmin1={signInAsAdmin1}
+      />
+
+      {/* Officer Management Modal (Belanja + Program CRUD + Admin & Bendahara Registry) */}
+      {isOfficer && (
+        <OfficerManagementModal
+          open={officerModalOpen}
+          initialTab={officerModalTab}
+          initialOpenNewProgram={officerModalNewProgram}
+          isAdmin={isAdmin}
+          isAdmin1={isAdmin1}
+          settings={settings}
+          activeProgram={activeProgram}
+          payments={payments}
+          expenses={expenses}
+          allPrograms={allPrograms}
+          officers={officers}
+          activeResidentCount={payments.length}
+          onClose={() => {
+            setOfficerModalOpen(false);
+            setOfficerModalNewProgram(false);
+          }}
+          onSaveExpense={saveExpense}
+          onDeleteExpense={deleteExpense}
+          onCreateProgram={createProgram}
+          onUpdateProgram={updateProgram}
+          onSetActiveProgram={setActiveProgram}
+          onDeleteProgram={deleteProgram}
+          onUpdatePublicNames={updatePublicOfficerNames}
+          onAddOfficer={addOfficer}
+          onUpdateOfficer={updateOfficer}
+          onDeleteOfficer={deleteOfficer}
+        />
+      )}
+
+      {/* Inline Delete Payment Confirmation Dialog */}
+      {pendingDeletePayment && (
+        <div
+          className="fixed inset-0 z-50 bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-payment-title"
+          onClick={() => setPendingDeletePayment(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 id="delete-payment-title" className="text-base font-bold text-[#111A15]">
+                Hapus Blok / Data Warga?
+              </h2>
+              <p className="text-xs text-[#5A6B60] leading-relaxed">
+                <strong className="text-[#111A15]">
+                  Blok {formatDisplayBlok(pendingDeletePayment)}
+                  {!isPlaceholderNama(pendingDeletePayment.nama)
+                    ? ` — ${pendingDeletePayment.nama}`
+                    : ''}
+                </strong>{' '}
+                akan dihapus dari daftar program ini. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeletePayment(null)}
+                className="px-3.5 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-xl"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeletePayment()}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-xl"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,1695 @@
+import { KeyboardEvent, memo, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  LayoutGrid,
+  Pencil,
+  Plus,
+  Search,
+  Table2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DuesProgram,
+  IURAN_PRESETS,
+  KETERANGAN_OPTIONS,
+  PLACEHOLDER_NAMA_SENTINEL,
+  ResidentPayment,
+  RtZone,
+  StatusFilter,
+  UNIQUE_BLOCK_CODES,
+  deriveStatusBayar,
+  formatBlokCode,
+  formatDisplayBlok,
+  formatRupiah,
+  isForbiddenHouseNumber,
+  isPlaceholderNama,
+  parseBlokInput,
+} from '../data/wargaData';
+import { InlinePaymentPatch, PaymentInput } from '../hooks/useMabuParkData';
+
+interface QuickPickerRequest {
+  kind: 'iuran' | 'keterangan';
+  anchorRect: DOMRect;
+  currentValue: number | string;
+  onSelectPreset: (value: number | string) => void;
+  onSelectManual: () => void;
+}
+
+export type SortField = 'blok' | 'nama' | 'totalIuran' | 'sumbanganBarang' | 'partisipasi';
+export type SortDirection = 'asc' | 'desc';
+export type ViewMode = 'tabel' | 'kartu';
+
+interface ResidentLedgerProps {
+  program: DuesProgram;
+  rows: ResidentPayment[];
+  totalCount: number;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  rtFilter: 'semua' | RtZone;
+  onRtFilterChange: (value: 'semua' | RtZone) => void;
+  blokGroupFilter: string;
+  onBlokGroupFilterChange: (value: string) => void;
+  statusFilter: StatusFilter;
+  onStatusFilterChange: (value: StatusFilter) => void;
+  groupCounts: {
+    semua: number;
+    sudah: number;
+    belum: number;
+  };
+  sortField: SortField;
+  sortDirection: SortDirection;
+  onSortChange: (field: SortField) => void;
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
+  onResetFilters: () => void;
+  hasActiveFilters: boolean;
+  selectedPaymentId: string | null;
+  onSelectPayment: (payment: ResidentPayment) => void;
+  canEdit: boolean;
+  onAddPayment: () => void;
+  onEditPayment: (payment: ResidentPayment) => void;
+  onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
+  onInlineCreatePayment: (input: PaymentInput) => Promise<void>;
+  onDeletePayment: (payment: ResidentPayment) => void;
+}
+
+function getKeteranganItems(warga: ResidentPayment): string[] {
+  const items = [...warga.partisipasi];
+  if (warga.catatan && warga.catatan.trim() !== '') {
+    items.push(warga.catatan.trim());
+  }
+  return items;
+}
+
+function getKeteranganString(warga: ResidentPayment): string {
+  return getKeteranganItems(warga).join(' · ');
+}
+
+function SortIcon({
+  field,
+  activeField,
+  direction,
+}: {
+  field: SortField;
+  activeField: SortField;
+  direction: SortDirection;
+}) {
+  if (field !== activeField) {
+    return <ArrowUpDown className="w-3.5 h-3.5 text-[#8A998F] shrink-0" aria-hidden="true" />;
+  }
+  return direction === 'asc' ? (
+    <ArrowUp className="w-3.5 h-3.5 text-[#166534] shrink-0" aria-hidden="true" />
+  ) : (
+    <ArrowDown className="w-3.5 h-3.5 text-[#166534] shrink-0" aria-hidden="true" />
+  );
+}
+
+function getInitials(name: string, fallbackBlok: string): string {
+  if (isPlaceholderNama(name)) {
+    return fallbackBlok.slice(0, 3).toUpperCase();
+  }
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+function useInlineRowEditor(
+  warga: ResidentPayment,
+  onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>,
+) {
+  const displayBlok = formatDisplayBlok(warga);
+  const displayNama = isPlaceholderNama(warga.nama) ? '' : warga.nama;
+  const keteranganItems = getKeteranganItems(warga);
+  const keteranganCombined = getKeteranganString(warga);
+  const barangText = warga.sumbanganBarang?.trim() || '';
+  const isBarangOnly = warga.totalIuran === 0 && barangText.length > 0;
+
+  const [blokFocused, setBlokFocused] = useState(false);
+  const [blokDraft, setBlokDraft] = useState(displayBlok);
+
+  const [namaFocused, setNamaFocused] = useState(false);
+  const [namaDraft, setNamaDraft] = useState(displayNama);
+
+  const [iuranFocused, setIuranFocused] = useState(false);
+  const [iuranDraft, setIuranDraft] = useState(String(warga.totalIuran));
+
+  const [barangFocused, setBarangFocused] = useState(false);
+  const [barangDraft, setBarangDraft] = useState(barangText);
+
+  const [ketFocused, setKetFocused] = useState(false);
+  const [ketDraft, setKetDraft] = useState(keteranganCombined);
+
+  const [saving, setSaving] = useState(false);
+  const cancelRef = useRef(false);
+
+  useEffect(() => {
+    if (!blokFocused) setBlokDraft(displayBlok);
+  }, [displayBlok, blokFocused]);
+
+  useEffect(() => {
+    if (!namaFocused) setNamaDraft(displayNama);
+  }, [displayNama, namaFocused]);
+
+  useEffect(() => {
+    if (!iuranFocused) setIuranDraft(String(warga.totalIuran));
+  }, [warga.totalIuran, iuranFocused]);
+
+  useEffect(() => {
+    if (!barangFocused) setBarangDraft(barangText);
+  }, [barangText, barangFocused]);
+
+  useEffect(() => {
+    if (!ketFocused) setKetDraft(keteranganCombined);
+  }, [keteranganCombined, ketFocused]);
+
+  const commitBlok = async () => {
+    setBlokFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setBlokDraft(displayBlok);
+      return;
+    }
+    const parsed = parseBlokInput(blokDraft);
+    if (!parsed || isForbiddenHouseNumber(parsed.nomorRumah)) {
+      setBlokDraft(displayBlok);
+      return;
+    }
+    const formatted = formatBlokCode(parsed.blokGroup, parsed.nomorRumah);
+    setBlokDraft(formatted);
+    if (
+      parsed.blokGroup === warga.blokGroup &&
+      parsed.nomorRumah === warga.nomorRumah &&
+      formatted === warga.blok
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, {
+        blokGroup: parsed.blokGroup,
+        nomorRumah: parsed.nomorRumah,
+        rt: parsed.blokGroup !== warga.blokGroup ? parsed.rt : warga.rt,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitNama = async () => {
+    setNamaFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setNamaDraft(displayNama);
+      return;
+    }
+    const cleaned = namaDraft.trim().slice(0, 80);
+    if (cleaned === displayNama) {
+      setNamaDraft(displayNama);
+      return;
+    }
+    if (!cleaned && warga.isPlaceholder) {
+      setNamaDraft('');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { nama: cleaned || PLACEHOLDER_NAMA_SENTINEL });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitIuran = async () => {
+    setIuranFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setIuranDraft(String(warga.totalIuran));
+      return;
+    }
+    const parsed = iuranDraft.trim() === '' ? 0 : Number.parseInt(iuranDraft, 10) || 0;
+    const clamped = Math.max(0, Math.min(100000000, parsed));
+    if (clamped === warga.totalIuran) {
+      setIuranDraft(String(warga.totalIuran));
+      return;
+    }
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { totalIuran: clamped });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitBarang = async () => {
+    setBarangFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setBarangDraft(barangText);
+      return;
+    }
+    const cleaned = barangDraft.trim().slice(0, 160);
+    if (cleaned === barangText) {
+      setBarangDraft(barangText);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { sumbanganBarang: cleaned });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitKeterangan = async () => {
+    setKetFocused(false);
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setKetDraft(keteranganCombined);
+      return;
+    }
+    const cleaned = ketDraft.trim().slice(0, 200);
+    if (cleaned === keteranganCombined) {
+      setKetDraft(keteranganCombined);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { catatan: cleaned, clearPartisipasi: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyIuranPreset = async (amount: number) => {
+    setIuranFocused(false);
+    setIuranDraft(String(amount));
+    if (amount === warga.totalIuran) return;
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { totalIuran: amount });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyKeteranganPreset = async (value: string) => {
+    setKetFocused(false);
+    setKetDraft(value);
+    if (value === keteranganCombined) return;
+    setSaving(true);
+    try {
+      await onInlineUpdatePayment(warga, { catatan: value, clearPartisipasi: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFieldKeyDown = (e: KeyboardEvent<HTMLInputElement>, onCancel: () => void) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelRef.current = true;
+      onCancel();
+      e.currentTarget.blur();
+    }
+  };
+
+  const iuranColorClass =
+    warga.statusBayar === 'lunas'
+      ? 'text-[#15803D]'
+      : warga.statusBayar === 'sebagian'
+        ? 'text-[#B45309]'
+        : 'text-[#B91C1C]';
+
+  return {
+    displayBlok,
+    displayNama,
+    keteranganItems,
+    keteranganCombined,
+    barangText,
+    isBarangOnly,
+    blokFocused,
+    setBlokFocused,
+    blokDraft,
+    setBlokDraft,
+    namaFocused,
+    setNamaFocused,
+    namaDraft,
+    setNamaDraft,
+    iuranFocused,
+    setIuranFocused,
+    iuranDraft,
+    setIuranDraft,
+    barangFocused,
+    setBarangFocused,
+    barangDraft,
+    setBarangDraft,
+    ketFocused,
+    setKetFocused,
+    ketDraft,
+    setKetDraft,
+    saving,
+    commitBlok,
+    commitNama,
+    commitIuran,
+    commitBarang,
+    commitKeterangan,
+    applyIuranPreset,
+    applyKeteranganPreset,
+    handleFieldKeyDown,
+    iuranColorClass,
+  };
+}
+
+interface InlineEditableRowProps {
+  warga: ResidentPayment;
+  isSelected: boolean;
+  canEdit: boolean;
+  onSelectPayment: (payment: ResidentPayment) => void;
+  onEditPayment: (payment: ResidentPayment) => void;
+  onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
+  onDeletePayment: (payment: ResidentPayment) => void;
+  onOpenQuickPicker: (request: QuickPickerRequest) => void;
+}
+
+/* Fast zero-hook read-only row for public visitors (renders 400+ block rows instantaneously) */
+const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
+  warga,
+  isSelected,
+  onSelectPayment,
+}: {
+  warga: ResidentPayment;
+  isSelected: boolean;
+  onSelectPayment: (payment: ResidentPayment) => void;
+}) {
+  const displayBlok = formatDisplayBlok(warga);
+  const hasRealNama = !isPlaceholderNama(warga.nama);
+  const barangText = warga.sumbanganBarang?.trim() || '';
+  const isBarangOnly = warga.totalIuran === 0 && barangText.length > 0;
+  const keteranganItems = getKeteranganItems(warga);
+  const iuranColorClass =
+    warga.statusBayar === 'lunas'
+      ? 'text-[#15803D]'
+      : warga.statusBayar === 'sebagian'
+        ? 'text-[#B45309]'
+        : 'text-[#B91C1C]';
+
+  return (
+    <tr
+      onClick={() => onSelectPayment(warga)}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onSelectPayment(warga);
+        }
+      }}
+      tabIndex={0}
+      className={`group cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#166534] ${
+        isSelected ? 'bg-[#EEF6F0]' : 'hover:bg-[#F7FAF8]'
+      }`}
+    >
+      <td className="py-2 pl-2 pr-1 md:pl-4 md:pr-1.5 align-top md:align-middle break-words">
+        <span className="block font-mono font-semibold tabular-nums text-[#111A15] leading-tight md:px-1">
+          {displayBlok}
+        </span>
+      </td>
+      <td className="py-2 px-1 md:px-2 font-medium text-[#111A15] align-top md:align-middle break-words">
+        {hasRealNama ? <span className="block leading-snug md:px-1">{warga.nama}</span> : null}
+      </td>
+      <td className="py-2 px-1 md:px-2 text-right align-top md:align-middle">
+        {isBarangOnly ? (
+          <span className="text-[#87968C] md:px-1">—</span>
+        ) : (
+          <span
+            className={`block font-mono font-semibold tabular-nums text-[10.5px] sm:text-xs md:text-sm leading-tight md:px-1 ${iuranColorClass}`}
+          >
+            {formatRupiah(warga.totalIuran)}
+          </span>
+        )}
+      </td>
+      <td className="py-2 px-1 md:px-2 text-[#111A15] align-top md:align-middle break-words">
+        {barangText ? (
+          <span className="block font-medium text-[#166534] leading-snug md:px-1">
+            {barangText}
+          </span>
+        ) : (
+          <span className="text-[#87968C] md:px-1">—</span>
+        )}
+      </td>
+      <td className="py-2 pl-1 pr-2 md:pl-2 md:pr-5 text-[#394A40] align-top md:align-middle break-words">
+        {keteranganItems.length > 0 ? (
+          <span className="block leading-snug md:px-1">{keteranganItems.join(' · ')}</span>
+        ) : (
+          <span className="text-[#87968C] md:px-1">—</span>
+        )}
+      </td>
+    </tr>
+  );
+});
+
+/* Responsive 5-Column Inline-Editable Row for Ketua RT & Bendahara */
+const InlineEditableRow = memo(function InlineEditableRow({
+  warga,
+  isSelected,
+  onSelectPayment,
+  onEditPayment,
+  onInlineUpdatePayment,
+  onDeletePayment,
+  onOpenQuickPicker,
+}: InlineEditableRowProps) {
+  const ed = useInlineRowEditor(warga, onInlineUpdatePayment);
+  const [iuranManual, setIuranManual] = useState(false);
+  const [ketManual, setKetManual] = useState(false);
+  const iuranInputRef = useRef<HTMLInputElement | null>(null);
+  const ketInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <tr
+      onClick={() => onSelectPayment(warga)}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onSelectPayment(warga);
+        }
+      }}
+      tabIndex={0}
+      className={`group cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#166534] ${
+        isSelected ? 'bg-[#EEF6F0]' : 'hover:bg-[#F7FAF8]'
+      } ${ed.saving ? 'opacity-65' : ''}`}
+    >
+      {/* Kolom Blok */}
+      <td
+        className="py-2 pl-2 pr-1 md:pl-4 md:pr-1.5 align-top md:align-middle break-words"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          type="text"
+          maxLength={20}
+          aria-label={`Blok ${ed.displayNama || ed.displayBlok}`}
+          value={ed.blokFocused ? ed.blokDraft : ed.displayBlok}
+          onFocus={(e) => {
+            ed.setBlokFocused(true);
+            ed.setBlokDraft(ed.displayBlok);
+            const input = e.currentTarget;
+            requestAnimationFrame(() => input.select());
+          }}
+          onChange={(e) => ed.setBlokDraft(e.target.value)}
+          onBlur={() => void ed.commitBlok()}
+          onKeyDown={(e) =>
+            ed.handleFieldKeyDown(e, () => {
+              ed.setBlokFocused(false);
+              ed.setBlokDraft(ed.displayBlok);
+            })
+          }
+          className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm font-mono font-semibold tabular-nums rounded-md md:rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none text-[#111A15] ${
+            ed.blokFocused
+              ? 'bg-white border-[#166534]'
+              : 'bg-transparent border-transparent hover:border-[#D4DDD6]'
+          }`}
+        />
+      </td>
+
+      {/* Kolom Nama */}
+      <td
+        className="py-2 px-1 md:px-2 font-medium text-[#111A15] align-top md:align-middle break-words"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          type="text"
+          maxLength={80}
+          aria-label={`Nama warga ${ed.displayBlok}`}
+          value={ed.namaFocused ? ed.namaDraft : ed.displayNama}
+          placeholder=""
+          onFocus={() => {
+            ed.setNamaFocused(true);
+            ed.setNamaDraft(ed.displayNama);
+          }}
+          onChange={(e) => ed.setNamaDraft(e.target.value)}
+          onBlur={() => void ed.commitNama()}
+          onKeyDown={(e) =>
+            ed.handleFieldKeyDown(e, () => {
+              ed.setNamaFocused(false);
+              ed.setNamaDraft(ed.displayNama);
+            })
+          }
+          className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm font-medium rounded-md md:rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none text-[#111A15] ${
+            ed.namaFocused
+              ? 'bg-white border-[#166534]'
+              : ed.displayNama
+                ? 'bg-transparent border-transparent hover:border-[#D4DDD6]'
+                : 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5]'
+          }`}
+        />
+      </td>
+
+      {/* Kolom Iuran */}
+      <td
+        className="py-2 px-1 md:px-2 text-right align-top md:align-middle"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {iuranManual ? (
+          <input
+            ref={iuranInputRef}
+            type="text"
+            inputMode="numeric"
+            aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
+            value={ed.iuranDraft}
+            placeholder="0"
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+              ed.setIuranDraft(digits);
+            }}
+            onBlur={() => {
+              setIuranManual(false);
+              void ed.commitIuran();
+            }}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                setIuranManual(false);
+                ed.setIuranFocused(false);
+                ed.setIuranDraft(String(warga.totalIuran));
+              })
+            }
+            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono font-semibold tabular-nums rounded-md md:rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`Pilih nominal iuran ${ed.displayNama || ed.displayBlok}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuickPicker({
+                kind: 'iuran',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: warga.totalIuran,
+                onSelectPreset: (val) => {
+                  void ed.applyIuranPreset(Number(val));
+                },
+                onSelectManual: () => {
+                  setIuranManual(true);
+                  ed.setIuranFocused(true);
+                  ed.setIuranDraft(warga.totalIuran > 0 ? String(warga.totalIuran) : '');
+                  requestAnimationFrame(() => {
+                    iuranInputRef.current?.focus();
+                    iuranInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono font-semibold tabular-nums rounded-md md:rounded-lg border transition-colors truncate focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
+              warga.totalIuran === 0 && !ed.isBarangOnly
+                ? 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5] text-[#B91C1C]/75'
+                : ed.isBarangOnly
+                  ? 'bg-transparent border-transparent hover:border-[#D4DDD6] text-[#87968C]'
+                  : `bg-transparent border-transparent hover:border-[#D4DDD6] ${ed.iuranColorClass}`
+            }`}
+          >
+            {ed.isBarangOnly ? '—' : formatRupiah(warga.totalIuran)}
+          </button>
+        )}
+      </td>
+
+      {/* Kolom Barang */}
+      <td
+        className="py-2 px-1 md:px-2 text-[#111A15] align-top md:align-middle break-words"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          type="text"
+          maxLength={160}
+          aria-label={`Barang ${ed.displayNama || ed.displayBlok}`}
+          value={ed.barangFocused ? ed.barangDraft : ed.barangText}
+          placeholder="+ Barang"
+          onFocus={() => {
+            ed.setBarangFocused(true);
+            ed.setBarangDraft(ed.barangText);
+          }}
+          onChange={(e) => ed.setBarangDraft(e.target.value)}
+          onBlur={() => void ed.commitBarang()}
+          onKeyDown={(e) =>
+            ed.handleFieldKeyDown(e, () => {
+              ed.setBarangFocused(false);
+              ed.setBarangDraft(ed.barangText);
+            })
+          }
+          className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm rounded-md md:rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none focus:text-[#111A15] ${
+            ed.barangFocused
+              ? 'bg-white border-[#166534] text-[#111A15]'
+              : ed.barangText
+                ? 'bg-transparent border-transparent hover:border-[#D4DDD6] font-medium text-[#166534]'
+                : 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5] placeholder:text-[#9AA9A0]'
+          }`}
+        />
+      </td>
+
+      {/* Kolom Keterangan */}
+      <td
+        className="py-2 pl-1 pr-1 md:pl-2 md:pr-2 text-[#394A40] align-top md:align-middle break-words"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {ketManual ? (
+          <input
+            ref={ketInputRef}
+            type="text"
+            maxLength={200}
+            aria-label={`Keterangan ${ed.displayNama || ed.displayBlok}`}
+            value={ed.ketDraft}
+            placeholder="Tulis keterangan..."
+            onChange={(e) => ed.setKetDraft(e.target.value)}
+            onBlur={() => {
+              setKetManual(false);
+              void ed.commitKeterangan();
+            }}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                setKetManual(false);
+                ed.setKetFocused(false);
+                ed.setKetDraft(ed.keteranganCombined);
+              })
+            }
+            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm rounded-md md:rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`Pilih keterangan ${ed.displayNama || ed.displayBlok}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuickPicker({
+                kind: 'keterangan',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: ed.keteranganCombined,
+                onSelectPreset: (val) => {
+                  void ed.applyKeteranganPreset(String(val));
+                },
+                onSelectManual: () => {
+                  setKetManual(true);
+                  ed.setKetFocused(true);
+                  ed.setKetDraft(ed.keteranganCombined);
+                  requestAnimationFrame(() => {
+                    ketInputRef.current?.focus();
+                    ketInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm text-left rounded-md md:rounded-lg border transition-colors truncate focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
+              ed.keteranganCombined
+                ? 'bg-transparent border-transparent hover:border-[#D4DDD6] text-[#394A40]'
+                : 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5] text-[#9AA9A0]'
+            }`}
+          >
+            {ed.keteranganCombined || '+ Ket.'}
+          </button>
+        )}
+      </td>
+
+      <td
+        className="py-1.5 pl-0.5 pr-1.5 md:py-2 md:pl-1.5 md:pr-5 text-right align-middle"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-col sm:flex-row items-center justify-end gap-0.5">
+          <button
+            type="button"
+            onClick={() => onEditPayment(warga)}
+            title="Edit data jika ada kesalahan"
+            aria-label={`Edit ${ed.displayNama || ed.displayBlok}`}
+            className="p-1 md:p-1.5 text-[#5A6B60] hover:text-[#111A15] hover:bg-[#EFF3F0] rounded-md md:rounded-lg transition-colors"
+          >
+            <Pencil className="w-3 h-3 md:w-3.5 md:h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeletePayment(warga)}
+            title="Hapus blok / data warga"
+            aria-label={`Hapus ${ed.displayNama || ed.displayBlok}`}
+            className="p-1 md:p-1.5 text-[#B91C1C] hover:bg-[#FDF2F2] rounded-md md:rounded-lg transition-colors"
+          >
+            <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+interface InlineQuickAddProps {
+  targetPerRumah: number;
+  onCreate: (input: PaymentInput) => Promise<void>;
+  onOpenQuickPicker: (request: QuickPickerRequest) => void;
+}
+
+function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQuickAddProps) {
+  const [blokText, setBlokText] = useState('');
+  const [namaText, setNamaText] = useState('');
+  const [iuranText, setIuranText] = useState('');
+  const [barangText, setBarangText] = useState('');
+  const [ketText, setKetText] = useState('');
+  const [iuranManual, setIuranManual] = useState(false);
+  const [ketManual, setKetManual] = useState(false);
+  const iuranInputRef = useRef<HTMLInputElement | null>(null);
+  const ketInputRef = useRef<HTMLInputElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errorHint, setErrorHint] = useState<string | null>(null);
+
+  const canSubmit = blokText.trim().length > 0 && !saving;
+
+  const handleSave = async () => {
+    setErrorHint(null);
+    const parsedBlok = parseBlokInput(blokText);
+    if (!parsedBlok) {
+      setErrorHint('Format blok contoh: B1.1, b1 1, b1/1, atau B1 no 1');
+      return;
+    }
+    if (isForbiddenHouseNumber(parsedBlok.nomorRumah)) {
+      setErrorHint('Sesuai denah Mabu Park, pada tiap blok tidak ada nomor 13.');
+      return;
+    }
+    const cleanNama = namaText.trim() || PLACEHOLDER_NAMA_SENTINEL;
+
+    const numericIuran = iuranText.trim() === '' ? 0 : Number.parseInt(iuranText, 10) || 0;
+    const clampedIuran = Math.max(0, Math.min(100000000, numericIuran));
+    const cleanBarang = barangText.trim().slice(0, 160);
+    const cleanKet = ketText.trim().slice(0, 200);
+    const derivedStatus = deriveStatusBayar(clampedIuran, cleanBarang, targetPerRumah);
+
+    setSaving(true);
+    try {
+      await onCreate({
+        blokGroup: parsedBlok.blokGroup,
+        nomorRumah: parsedBlok.nomorRumah,
+        rt: parsedBlok.rt,
+        nama: cleanNama.slice(0, 80),
+        statusBayar: derivedStatus,
+        totalIuran: clampedIuran,
+        sumbanganBarang: cleanBarang,
+        partisipasi: [],
+        catatan: cleanKet,
+      });
+      setBlokText('');
+      setNamaText('');
+      setIuranText('');
+      setBarangText('');
+      setKetText('');
+      setIuranManual(false);
+      setKetManual(false);
+    } catch {
+      setErrorHint('Gagal menyimpan. Coba lagi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void handleSave();
+    }
+  };
+
+  const formatBlokOnBlur = () => {
+    const parsed = parseBlokInput(blokText);
+    if (parsed) {
+      setBlokText(formatBlokCode(parsed.blokGroup, parsed.nomorRumah));
+    }
+  };
+
+  const parsedQuickIuran = iuranText.trim() === '' ? 0 : Number.parseInt(iuranText, 10) || 0;
+
+  return (
+    <>
+      <tr className="bg-[#F6FAF7]/90 border-t border-[#DCE6DF]">
+        <td className="py-2 pl-2 pr-1 md:py-2.5 md:pl-4 md:pr-1.5">
+          <input
+            type="text"
+            maxLength={20}
+            aria-label="Blok warga baru"
+            value={blokText}
+            onChange={(e) => {
+              setBlokText(e.target.value);
+              if (errorHint) setErrorHint(null);
+            }}
+            onBlur={formatBlokOnBlur}
+            onKeyDown={handleKeyDown}
+            placeholder="B1.1"
+            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm font-mono font-semibold bg-white border border-[#CED8D0] rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none"
+          />
+        </td>
+        <td className="py-2 px-1 md:py-2.5 md:px-2">
+          <input
+            type="text"
+            maxLength={80}
+            aria-label="Nama warga baru"
+            value={namaText}
+            onChange={(e) => {
+              setNamaText(e.target.value);
+              if (errorHint) setErrorHint(null);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder="+ Nama"
+            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm bg-white border border-[#CED8D0] rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none"
+          />
+        </td>
+        <td className="py-2 px-1 md:py-2.5 md:px-2">
+          {iuranManual ? (
+            <input
+              ref={iuranInputRef}
+              type="text"
+              inputMode="numeric"
+              aria-label="Iuran warga baru"
+              value={iuranText}
+              onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
+              onBlur={() => setIuranManual(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setIuranManual(false);
+                } else {
+                  handleKeyDown(e);
+                }
+              }}
+              placeholder="Rp"
+              className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono tabular-nums bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label="Pilih nominal iuran warga baru"
+              onClick={(e) => {
+                onOpenQuickPicker({
+                  kind: 'iuran',
+                  anchorRect: e.currentTarget.getBoundingClientRect(),
+                  currentValue: parsedQuickIuran,
+                  onSelectPreset: (val) => {
+                    setIuranText(String(val));
+                  },
+                  onSelectManual: () => {
+                    setIuranManual(true);
+                    requestAnimationFrame(() => {
+                      iuranInputRef.current?.focus();
+                      iuranInputRef.current?.select();
+                    });
+                  },
+                });
+              }}
+              className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono tabular-nums bg-white border border-[#CED8D0] hover:border-[#166534] rounded-md md:rounded-lg truncate transition-colors ${
+                parsedQuickIuran > 0 ? 'font-semibold text-[#111A15]' : 'text-[#9AA9A0]'
+              }`}
+            >
+              {parsedQuickIuran > 0 ? formatRupiah(parsedQuickIuran) : 'Rp'}
+            </button>
+          )}
+        </td>
+        <td className="py-2 px-1 md:py-2.5 md:px-2">
+          <input
+            type="text"
+            maxLength={160}
+            aria-label="Sumbangan barang warga baru"
+            value={barangText}
+            onChange={(e) => setBarangText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Barang"
+            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm bg-white border border-[#CED8D0] rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none"
+          />
+        </td>
+        <td className="py-2 px-1 md:py-2.5 md:px-2">
+          {ketManual ? (
+            <input
+              ref={ketInputRef}
+              type="text"
+              maxLength={200}
+              aria-label="Keterangan warga baru"
+              value={ketText}
+              onChange={(e) => setKetText(e.target.value)}
+              onBlur={() => setKetManual(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setKetManual(false);
+                } else {
+                  handleKeyDown(e);
+                }
+              }}
+              placeholder="Ket."
+              className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              aria-label="Pilih keterangan warga baru"
+              onClick={(e) => {
+                onOpenQuickPicker({
+                  kind: 'keterangan',
+                  anchorRect: e.currentTarget.getBoundingClientRect(),
+                  currentValue: ketText,
+                  onSelectPreset: (val) => {
+                    setKetText(String(val));
+                  },
+                  onSelectManual: () => {
+                    setKetManual(true);
+                    requestAnimationFrame(() => {
+                      ketInputRef.current?.focus();
+                      ketInputRef.current?.select();
+                    });
+                  },
+                });
+              }}
+              className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[11px] sm:text-xs md:text-sm text-left bg-white border border-[#CED8D0] hover:border-[#166534] rounded-md md:rounded-lg truncate transition-colors ${
+                ketText.trim() ? 'text-[#111A15]' : 'text-[#9AA9A0]'
+              }`}
+            >
+              {ketText.trim() || 'Ket.'}
+            </button>
+          )}
+        </td>
+        <td className="py-2 pl-0.5 pr-1.5 md:py-2.5 md:pl-1.5 md:pr-5 text-right">
+          <button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void handleSave()}
+            title="Simpan baris warga baru"
+            aria-label="Simpan baris warga baru"
+            className="inline-flex items-center justify-center gap-1 w-6 h-7 md:w-auto md:h-8 md:px-2.5 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-45 rounded-md md:rounded-lg transition-colors"
+          >
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden md:inline">{saving ? '...' : 'Simpan'}</span>
+          </button>
+        </td>
+      </tr>
+      {errorHint && (
+        <tr className="bg-[#FDF2F2]">
+          <td colSpan={6} className="px-3 md:px-4 py-1.5 text-xs font-medium text-[#B91C1C]">
+            {errorHint}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+export function ResidentLedger({
+  program,
+  rows,
+  totalCount,
+  searchQuery,
+  onSearchChange,
+  rtFilter,
+  onRtFilterChange,
+  blokGroupFilter,
+  onBlokGroupFilterChange,
+  statusFilter,
+  onStatusFilterChange,
+  groupCounts,
+  sortField,
+  sortDirection,
+  onSortChange,
+  viewMode,
+  onViewModeChange,
+  onResetFilters,
+  hasActiveFilters,
+  selectedPaymentId,
+  onSelectPayment,
+  canEdit,
+  onAddPayment,
+  onEditPayment,
+  onInlineUpdatePayment,
+  onInlineCreatePayment,
+  onDeletePayment,
+}: ResidentLedgerProps) {
+  const subtotalIuran = rows.reduce((sum, w) => sum + w.totalIuran, 0);
+  const subtotalTarget = rows.length * program.targetPerRumah;
+  const jumlahBarang = rows.filter((w) => Boolean(w.sumbanganBarang?.trim())).length;
+
+  const [quickPicker, setQuickPicker] = useState<QuickPickerRequest | null>(null);
+  const openQuickPicker = useCallback((request: QuickPickerRequest) => {
+    setQuickPicker(request);
+  }, []);
+  const closeQuickPicker = useCallback(() => {
+    setQuickPicker(null);
+  }, []);
+
+  useEffect(() => {
+    if (!quickPicker) return;
+    const handleKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setQuickPicker(null);
+    };
+    const handleDismiss = () => setQuickPicker(null);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleDismiss, true);
+    window.addEventListener('resize', handleDismiss);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleDismiss, true);
+      window.removeEventListener('resize', handleDismiss);
+    };
+  }, [quickPicker]);
+
+  const showEmptyState =
+    rows.length === 0 && (!canEdit || hasActiveFilters || viewMode === 'kartu');
+
+  return (
+    <section
+      id="daftar-warga"
+      aria-labelledby="daftar-warga-heading"
+      className="scroll-mt-6 min-w-0 w-full space-y-4"
+    >
+      {/* Section Header — Centered on mobile, left-right on desktop */}
+      <div className="flex flex-col items-center sm:flex-row sm:items-center justify-between gap-3">
+        <h2
+          id="daftar-warga-heading"
+          className="text-base sm:text-xl font-bold tracking-tight text-[#111A15] text-center sm:text-left"
+        >
+          Daftar Warga — {program.labelSingkat}
+        </h2>
+
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={onAddPayment}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tambah Warga</span>
+            </button>
+          )}
+
+          {/* View Mode Segmented Control */}
+          <div
+            role="group"
+            aria-label="Mode tampilan daftar warga"
+            className="inline-flex items-center p-1 bg-[#E7EEE9] rounded-xl"
+          >
+            <button
+              type="button"
+              onClick={() => onViewModeChange('tabel')}
+              aria-pressed={viewMode === 'tabel'}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                viewMode === 'tabel'
+                  ? 'bg-white text-[#111A15] shadow-xs'
+                  : 'text-[#4D5E53] hover:text-[#111A15]'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tabel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onViewModeChange('kartu')}
+              aria-pressed={viewMode === 'kartu'}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                viewMode === 'kartu'
+                  ? 'bg-white text-[#111A15] shadow-xs'
+                  : 'text-[#4D5E53] hover:text-[#111A15]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kartu Blok</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Ledger Surface */}
+      <div className="mabu-surface rounded-2xl overflow-hidden w-full min-w-0">
+        {/* Filter Toolbar */}
+        <div className="p-3.5 sm:p-5 border-b border-[#E8EEEA] space-y-3 bg-[#FCFDFC]">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3 min-w-0">
+            {/* Search Input */}
+            <div className="relative w-full lg:flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 text-[#68796E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Cari nama warga atau blok (mis. B1 no 1, B1.1, Budi)..."
+                aria-label="Cari nama warga atau blok"
+                className="w-full h-10 pl-10 pr-9 text-sm bg-white border border-[#D4DDD6] rounded-xl text-[#111A15] placeholder:text-[#78897E] focus:border-[#166534] focus:outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#68796E] hover:text-[#111A15] rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* RT Filter */}
+            <div
+              role="group"
+              aria-label="Filter wilayah RT"
+              className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-1 bg-[#EDF2EE] rounded-xl"
+            >
+              {(
+                [
+                  { value: 'semua', label: 'Semua RT' },
+                  { value: 'RT.09', label: 'RT. 09' },
+                  { value: 'RT.10', label: 'RT. 10' },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => onRtFilterChange(option.value)}
+                  aria-pressed={rtFilter === option.value}
+                  className={`px-2 sm:px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                    rtFilter === option.value
+                      ? 'bg-white text-[#111A15] shadow-xs'
+                      : 'text-[#4D5E53] hover:text-[#111A15]'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Status Group Filter: Sudah Bayar / Belum Bayar / Semua */}
+            <div
+              role="group"
+              aria-label="Kelompok status pembayaran"
+              className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex items-center p-1 bg-[#EDF2EE] rounded-xl"
+            >
+              {(
+                [
+                  { value: 'sudah', label: 'Sudah Bayar', count: groupCounts.sudah },
+                  { value: 'belum', label: 'Belum Bayar', count: groupCounts.belum },
+                  { value: 'semua', label: 'Semua', count: groupCounts.semua },
+                ] as const
+              ).map((option) => {
+                const isActive =
+                  option.value === 'sudah'
+                    ? statusFilter === 'sudah' ||
+                      statusFilter === 'lunas' ||
+                      statusFilter === 'sebagian'
+                    : statusFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => onStatusFilterChange(option.value)}
+                    aria-pressed={isActive}
+                    className={`flex flex-col sm:flex-row items-center justify-center sm:gap-1.5 px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium rounded-lg transition-all whitespace-nowrap text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                      isActive
+                        ? 'bg-white text-[#111A15] shadow-xs'
+                        : 'text-[#4D5E53] hover:text-[#111A15]'
+                    }`}
+                  >
+                    <span>{option.label}</span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums ${
+                        isActive ? 'text-[#166534] font-semibold' : 'text-[#68796E]'
+                      }`}
+                    >
+                      ({option.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Second Row: Block Dropdown + Reset */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+              <label
+                htmlFor="blok-filter"
+                className="text-xs font-medium text-[#4D5E53] whitespace-nowrap shrink-0"
+              >
+                Blok:
+              </label>
+              <select
+                id="blok-filter"
+                value={blokGroupFilter}
+                onChange={(e) => onBlokGroupFilterChange(e.target.value)}
+                className="flex-1 sm:flex-initial sm:w-auto min-w-0 h-9 px-2.5 sm:px-3 pr-7 text-xs font-medium bg-white border border-[#D4DDD6] rounded-lg text-[#111A15] focus:border-[#166534] focus:outline-none"
+              >
+                <option value="semua">Semua Blok</option>
+                {UNIQUE_BLOCK_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    Blok {code}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#166534] hover:bg-[#EFF6F1] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset Filter</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Empty State */}
+        {showEmptyState ? (
+          <div className="p-10 sm:p-12 text-center space-y-3">
+            <p className="text-base font-semibold text-[#111A15]">
+              {totalCount === 0
+                ? 'Belum ada data warga pada program ini'
+                : 'Tidak ada data warga yang cocok'}
+            </p>
+            <p className="text-sm text-[#5A6B60] max-w-md mx-auto">
+              {totalCount === 0
+                ? 'Ketua RT atau Bendahara dapat menambahkan data warga dan status pembayarannya.'
+                : 'Ubah kata kunci pencarian atau hapus sebagian filter untuk melihat daftar warga lainnya.'}
+            </p>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="px-4 py-2 text-sm font-medium text-[#111A15] border border-[#CED8D0] bg-white hover:bg-[#F3F6F4] rounded-xl transition-colors whitespace-nowrap shrink-0"
+                >
+                  Reset Semua Filter
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={onAddPayment}
+                  className="px-4 py-2 text-sm font-medium text-white bg-[#166534] hover:bg-[#14532D] rounded-xl transition-colors whitespace-nowrap shrink-0"
+                >
+                  Tambah Warga Pertama
+                </button>
+              )}
+            </div>
+          </div>
+        ) : viewMode === 'tabel' ? (
+          /* Unified 5-Column Ledger Table (Blok - Nama - Iuran - Barang - Keterangan) fitting mobile & desktop with zero horizontal overflow */
+          <div className="w-full overflow-hidden">
+            <table className="w-full table-fixed text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E8EEEA] bg-[#F8FAF8] text-[10px] sm:text-xs font-semibold sm:font-medium text-[#4D5E53]">
+                  <th
+                    scope="col"
+                    className={`py-2.5 pl-2 pr-1 md:py-3.5 md:pl-5 md:pr-2 ${
+                      canEdit ? 'w-[14%] md:w-[12%]' : 'w-[15%] md:w-[13%]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSortChange('blok')}
+                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                        sortField === 'blok' ? 'text-[#166534]' : ''
+                      }`}
+                    >
+                      <span>Blok</span>
+                      <span className="hidden sm:inline-flex">
+                        <SortIcon field="blok" activeField={sortField} direction={sortDirection} />
+                      </span>
+                    </button>
+                  </th>
+                  <th
+                    scope="col"
+                    className={`py-2.5 px-1 md:py-3.5 md:px-3 ${
+                      canEdit ? 'w-[21%] md:w-[22%]' : 'w-[23%] md:w-[23%]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSortChange('nama')}
+                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                        sortField === 'nama' ? 'text-[#166534]' : ''
+                      }`}
+                    >
+                      <span>
+                        Nama<span className="hidden md:inline"> Warga</span>
+                      </span>
+                      <span className="hidden sm:inline-flex">
+                        <SortIcon field="nama" activeField={sortField} direction={sortDirection} />
+                      </span>
+                    </button>
+                  </th>
+                  <th
+                    scope="col"
+                    className={`py-2.5 px-1 md:py-3.5 md:px-3 text-right ${
+                      canEdit ? 'w-[19%] md:w-[16%]' : 'w-[21%] md:w-[17%]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSortChange('totalIuran')}
+                      className={`inline-flex items-center justify-end gap-1 hover:text-[#111A15] whitespace-nowrap ml-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                        sortField === 'totalIuran' ? 'text-[#166534]' : ''
+                      }`}
+                    >
+                      <span>Iuran</span>
+                      <span className="hidden sm:inline-flex">
+                        <SortIcon
+                          field="totalIuran"
+                          activeField={sortField}
+                          direction={sortDirection}
+                        />
+                      </span>
+                    </button>
+                  </th>
+                  <th
+                    scope="col"
+                    className={`py-2.5 px-1 md:py-3.5 md:px-3 ${
+                      canEdit ? 'w-[18%] md:w-[20%]' : 'w-[20%] md:w-[22%]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSortChange('sumbanganBarang')}
+                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                        sortField === 'sumbanganBarang' ? 'text-[#166534]' : ''
+                      }`}
+                    >
+                      <span>Barang</span>
+                      <span className="hidden sm:inline-flex">
+                        <SortIcon
+                          field="sumbanganBarang"
+                          activeField={sortField}
+                          direction={sortDirection}
+                        />
+                      </span>
+                    </button>
+                  </th>
+                  <th
+                    scope="col"
+                    className={`py-2.5 pl-1 ${canEdit ? 'pr-1 md:pr-3 w-[20%] md:w-[21%]' : 'pr-2 md:pr-5 w-[21%] md:w-[25%]'} md:py-3.5 md:pl-3`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSortChange('partisipasi')}
+                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                        sortField === 'partisipasi' ? 'text-[#166534]' : ''
+                      }`}
+                    >
+                      <span>Keterangan</span>
+                      <span className="hidden sm:inline-flex">
+                        <SortIcon
+                          field="partisipasi"
+                          activeField={sortField}
+                          direction={sortDirection}
+                        />
+                      </span>
+                    </button>
+                  </th>
+                  {canEdit && (
+                    <th
+                      scope="col"
+                      className="py-2.5 pl-0.5 pr-1.5 md:py-3.5 md:pl-2 md:pr-5 text-right whitespace-nowrap w-[8%] md:w-[9%]"
+                    >
+                      <span className="hidden md:inline">Edit</span>
+                      <span className="sr-only md:hidden">Edit</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEF2EF] text-[11px] sm:text-xs md:text-sm">
+                {rows.map((warga) =>
+                  canEdit ? (
+                    <InlineEditableRow
+                      key={warga.id}
+                      warga={warga}
+                      isSelected={selectedPaymentId === warga.id}
+                      canEdit={canEdit}
+                      onSelectPayment={onSelectPayment}
+                      onEditPayment={onEditPayment}
+                      onInlineUpdatePayment={onInlineUpdatePayment}
+                      onDeletePayment={onDeletePayment}
+                      onOpenQuickPicker={openQuickPicker}
+                    />
+                  ) : (
+                    <ReadOnlyLedgerRow
+                      key={warga.id}
+                      warga={warga}
+                      isSelected={selectedPaymentId === warga.id}
+                      onSelectPayment={onSelectPayment}
+                    />
+                  ),
+                )}
+                {canEdit && !hasActiveFilters && (
+                  <InlineQuickAdd
+                    targetPerRumah={program.targetPerRumah}
+                    onCreate={onInlineCreatePayment}
+                    onOpenQuickPicker={openQuickPicker}
+                  />
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-[10.5px] sm:text-xs font-medium text-[#4D5E53]">
+                  <td colSpan={2} className="py-2.5 pl-2 pr-1 md:py-3.5 md:pl-5 md:pr-2 tabular-nums">
+                    Total: {rows.length} rumah
+                    <span className="hidden md:inline">
+                      {' '}
+                      (target {formatRupiah(subtotalTarget)})
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-1 md:py-3.5 md:px-3 text-right font-mono text-[10.5px] sm:text-xs md:text-sm font-semibold tabular-nums text-[#111A15]">
+                    {formatRupiah(subtotalIuran)}
+                  </td>
+                  <td className="py-2.5 px-1 md:py-3.5 md:px-3 font-medium text-[#166534] tabular-nums">
+                    {jumlahBarang > 0 ? `${jumlahBarang} barang` : '—'}
+                  </td>
+                  <td
+                    colSpan={canEdit ? 2 : 1}
+                    className="py-2.5 pl-1 pr-2 md:py-3.5 md:pl-3 md:pr-5 text-right tabular-nums"
+                  >
+                    {subtotalTarget > 0
+                      ? `${Math.round((subtotalIuran / subtotalTarget) * 1000) / 10}%`
+                      : '0%'}
+                    <span className="hidden md:inline"> target</span>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          /* Modern Block Card Grid View */
+          <div className="p-4 sm:p-5 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+              {rows.map((warga) => {
+                const isSelected = selectedPaymentId === warga.id;
+                const keteranganItems = getKeteranganItems(warga);
+                const barangText = warga.sumbanganBarang?.trim() || '';
+                const isBarangOnly = warga.totalIuran === 0 && barangText.length > 0;
+                return (
+                  <div
+                    key={warga.id}
+                    onClick={() => onSelectPayment(warga)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectPayment(warga);
+                      }
+                    }}
+                    className={`cursor-pointer text-left p-4 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                      isSelected
+                        ? 'bg-[#EEF6F0] border-[#166534]'
+                        : 'bg-white border-[#DFE6E1] hover:border-[#9EB3A5] hover:-translate-y-0.5'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-lg bg-[#EFF5F1] text-[#166534] text-xs font-bold font-mono inline-flex items-center justify-center shrink-0">
+                          {getInitials(warga.nama, warga.blokGroup)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold font-mono tabular-nums text-[#166534]">
+                            Blok {formatDisplayBlok(warga)}
+                          </p>
+                          {!isPlaceholderNama(warga.nama) && (
+                            <h3 className="text-sm font-semibold text-[#111A15] truncate">
+                              {warga.nama}
+                            </h3>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-[#5A6B60]">Iuran</span>
+                        {isBarangOnly ? (
+                          <span className="text-sm text-[#87968C]">—</span>
+                        ) : (
+                          <span
+                            className={`text-sm font-semibold font-mono tabular-nums ${
+                              warga.statusBayar === 'lunas'
+                                ? 'text-[#15803D]'
+                                : warga.statusBayar === 'sebagian'
+                                  ? 'text-[#B45309]'
+                                  : 'text-[#B91C1C]'
+                            }`}
+                          >
+                            {formatRupiah(warga.totalIuran)}
+                          </span>
+                        )}
+                      </div>
+                      {barangText && (
+                        <div className="flex items-start justify-between gap-2 text-xs">
+                          <span className="text-[#5A6B60] shrink-0">Barang</span>
+                          <span className="font-medium text-[#166534] text-right">{barangText}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-[#EEF2EF] flex items-center justify-between gap-2 text-xs text-[#4D5E53]">
+                      <span className="truncate">
+                        {keteranganItems.length > 0 ? keteranganItems.join(' · ') : '—'}
+                      </span>
+                      {canEdit && (
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditPayment(warga);
+                            }}
+                            className="text-[#166534] font-medium hover:underline"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeletePayment(warga);
+                            }}
+                            className="text-[#B91C1C] font-medium hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-[#E8EEEA] flex flex-wrap items-center justify-between gap-2 text-xs text-[#4D5E53] tabular-nums">
+              <span>
+                Menampilkan {rows.length} rumah · Target {formatRupiah(subtotalTarget)}
+              </span>
+              <span className="font-mono font-semibold text-sm text-[#111A15]">
+                Subtotal: {formatRupiah(subtotalIuran)}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Shared Click-to-Select Floating Picker for Iuran & Keterangan */}
+      {quickPicker && (() => {
+        const popoverWidth = 216;
+        const estimatedHeight = quickPicker.kind === 'iuran' ? 218 : 254;
+        const left = Math.max(
+          12,
+          Math.min(quickPicker.anchorRect.left, window.innerWidth - popoverWidth - 12),
+        );
+        const spaceBelow = window.innerHeight - quickPicker.anchorRect.bottom;
+        const openUpward = spaceBelow < estimatedHeight && quickPicker.anchorRect.top > spaceBelow;
+        const positionStyle = openUpward
+          ? { left, bottom: Math.max(12, window.innerHeight - quickPicker.anchorRect.top + 6) }
+          : { left, top: Math.min(window.innerHeight - 60, quickPicker.anchorRect.bottom + 6) };
+
+        return (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={closeQuickPicker}
+              aria-hidden="true"
+            />
+            <div
+              role="dialog"
+              aria-label={
+                quickPicker.kind === 'iuran' ? 'Pilih nominal iuran' : 'Pilih keterangan pembayaran'
+              }
+              style={positionStyle}
+              className="fixed z-50 w-[216px] bg-white rounded-xl border border-[#CED8D0] shadow-lg p-1.5 space-y-0.5"
+            >
+              <p className="px-2 pt-1 pb-1 text-[11px] font-semibold text-[#5A6B60]">
+                {quickPicker.kind === 'iuran' ? 'Pilih Nominal Iuran' : 'Pilih Keterangan'}
+              </p>
+
+              {quickPicker.kind === 'iuran'
+                ? IURAN_PRESETS.map((amount) => {
+                    const isSelected = Number(quickPicker.currentValue) === amount;
+                    return (
+                      <button
+                        key={amount}
+                        type="button"
+                        onClick={() => {
+                          const cb = quickPicker.onSelectPreset;
+                          closeQuickPicker();
+                          cb(amount);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-2 text-xs font-mono font-semibold tabular-nums rounded-lg transition-colors text-left ${
+                          isSelected
+                            ? 'bg-[#EEF6F0] text-[#166534]'
+                            : 'text-[#111A15] hover:bg-[#F3F7F4]'
+                        }`}
+                      >
+                        <span>{formatRupiah(amount)}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-[#166534]" />}
+                      </button>
+                    );
+                  })
+                : KETERANGAN_OPTIONS.map((option) => {
+                    const isSelected = String(quickPicker.currentValue).trim() === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => {
+                          const cb = quickPicker.onSelectPreset;
+                          closeQuickPicker();
+                          cb(option);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-2 text-xs font-medium rounded-lg transition-colors text-left ${
+                          isSelected
+                            ? 'bg-[#EEF6F0] text-[#166534] font-semibold'
+                            : 'text-[#111A15] hover:bg-[#F3F7F4]'
+                        }`}
+                      >
+                        <span className="truncate">{option}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />}
+                      </button>
+                    );
+                  })}
+
+              <div className="border-t border-[#E8EEEA] my-1" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  const cb = quickPicker.onSelectManual;
+                  closeQuickPicker();
+                  cb();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-semibold text-[#166534] hover:bg-[#EEF6F0] rounded-lg transition-colors text-left"
+              >
+                <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Tulis manual</span>
+              </button>
+            </div>
+          </>
+        );
+      })()}
+    </section>
+  );
+}
