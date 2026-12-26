@@ -33,6 +33,7 @@ import {
   handleFirestoreError,
 } from '../firebase';
 import {
+  BlockUnitSlot,
   DEFAULT_ACTIVE_PROGRAM,
   DEFAULT_EXPENSES,
   DEFAULT_PAYMENTS,
@@ -57,6 +58,7 @@ import {
   deriveStatusBayar,
   findDefaultBlockSlot,
   formatBlokCode,
+  getDeletedDefaultBlockSlots,
   isDeletedSlotPayment,
   makeDeletedSlotDocId,
   makeExpenseDocId,
@@ -159,6 +161,10 @@ export function useMabuParkData() {
     : paymentsDoc;
   const displayPayments: ResidentPayment[] = useMemo(
     () => mergePaymentsWithAllBlocks(persistedPayments),
+    [persistedPayments],
+  );
+  const deletedDefaultSlots: BlockUnitSlot[] = useMemo(
+    () => getDeletedDefaultBlockSlots(persistedPayments),
     [persistedPayments],
   );
   const displayExpenses: ProgramExpense[] = isUsingDefaultData
@@ -1267,14 +1273,12 @@ export function useMabuParkData() {
             defaultSlot.nomorRumah,
           );
           const alreadyTombstoned = paymentsDoc.some((p) => p.id === delId);
-          const hasOtherActiveOnSlot = paymentsDoc.some(
-            (p) =>
-              !isDeletedSlotPayment(p) &&
-              p.id !== payment.id &&
-              p.rt === defaultSlot.rt &&
-              p.blokGroup.replace('-S', '').trim().toUpperCase() === defaultSlot.blokGroup &&
-              p.nomorRumah.trim().toUpperCase() === defaultSlot.nomorRumah.toUpperCase(),
-          );
+          const hasOtherActiveOnSlot = paymentsDoc.some((p) => {
+            if (isDeletedSlotPayment(p) || p.id === payment.id) return false;
+            const otherGroup = p.blokGroup.replace('-S', '').trim().toUpperCase();
+            const otherNum = normalizeHouseNumber(p.nomorRumah).toUpperCase();
+            return otherGroup === defaultSlot.blokGroup && otherNum === defaultSlot.nomorRumah.toUpperCase();
+          });
           if (!alreadyTombstoned && !hasOtherActiveOnSlot) {
             const now = serverTimestamp();
             batch.set(doc(db, 'programs', programId, 'payments', delId), {
@@ -1305,6 +1309,39 @@ export function useMabuParkData() {
       }
     },
     [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+  );
+
+  const restoreDeletedBlock = useCallback(
+    async (programId: string, slot: BlockUnitSlot) => {
+      if (!user || !isAdmin) return;
+      const delId = makeDeletedSlotDocId(slot.rt, slot.blokGroup, slot.nomorRumah);
+      const path = `programs/${programId}/payments/${delId}`;
+      try {
+        await ensureDatabaseSeeded();
+        await deleteDoc(doc(db, 'programs', programId, 'payments', delId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    },
+    [user, isAdmin, ensureDatabaseSeeded],
+  );
+
+  const restoreAllDeletedBlocks = useCallback(
+    async (programId: string, slots: BlockUnitSlot[]) => {
+      if (!user || !isAdmin || slots.length === 0) return;
+      try {
+        await ensureDatabaseSeeded();
+        const batch = writeBatch(db);
+        for (const slot of slots.slice(0, 450)) {
+          const delId = makeDeletedSlotDocId(slot.rt, slot.blokGroup, slot.nomorRumah);
+          batch.delete(doc(db, 'programs', programId, 'payments', delId));
+        }
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `programs/${programId}/payments`);
+      }
+    },
+    [user, isAdmin, ensureDatabaseSeeded],
   );
 
   const saveExpense = useCallback(
@@ -1519,6 +1556,7 @@ export function useMabuParkData() {
       !selectedProgramId || selectedProgramId === displaySettings.activeProgramId,
     selectViewedProgram,
     payments: displayPayments,
+    deletedDefaultSlots,
     expenses: displayExpenses,
     allPrograms: displayAllPrograms,
     officers,
@@ -1534,6 +1572,8 @@ export function useMabuParkData() {
     quickUpdatePaymentStatus,
     inlineUpdatePayment,
     deletePayment,
+    restoreDeletedBlock,
+    restoreAllDeletedBlocks,
     saveExpense,
     deleteExpense,
     savePaymentMethod,

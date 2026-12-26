@@ -12,6 +12,7 @@ import {
   TableProperties,
   Users,
 } from 'lucide-react';
+import { BlockAuditModal } from './components/BlockAuditModal';
 import { BlockMap } from './components/BlockMap';
 import { LoginModal } from './components/LoginModal';
 import { OfficerManagementModal, OfficerModalTab } from './components/OfficerManagementModal';
@@ -34,6 +35,8 @@ import {
   compareBlok,
   formatBlokCode,
   formatDisplayBlok,
+  getDuplicateBlokKeys,
+  getNormalizedBlokKey,
   isPlaceholderNama,
   isSudahBayar,
   parseBlokInput,
@@ -64,6 +67,7 @@ export default function App() {
     isViewingOfficialActive,
     selectViewedProgram,
     payments,
+    deletedDefaultSlots,
     expenses,
     allPrograms,
     officers,
@@ -77,6 +81,8 @@ export default function App() {
     savePayment,
     inlineUpdatePayment,
     deletePayment,
+    restoreDeletedBlock,
+    restoreAllDeletedBlocks,
     saveExpense,
     deleteExpense,
     savePaymentMethod,
@@ -112,6 +118,7 @@ export default function App() {
   const [officerModalNewProgram, setOfficerModalNewProgram] = useState(false);
   const [publicProgramInfoOpen, setPublicProgramInfoOpen] = useState(false);
   const [paymentMethodsModalOpen, setPaymentMethodsModalOpen] = useState(false);
+  const [blockAuditModalOpen, setBlockAuditModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
 
   useEffect(() => {
@@ -154,6 +161,8 @@ export default function App() {
     () => payments.find((p) => p.id === selectedPaymentId) ?? null,
     [payments, selectedPaymentId],
   );
+
+  const duplicateBlokKeys = useMemo(() => getDuplicateBlokKeys(payments), [payments]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -441,6 +450,7 @@ export default function App() {
             <ResidentLedger
               program={activeProgram}
               rows={filteredAndSortedRows}
+              allPayments={payments}
               totalCount={payments.length}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -462,6 +472,9 @@ export default function App() {
               onSelectPayment={(p) => setSelectedPaymentId(p.id)}
               canEdit={isOfficer}
               canDelete={isAdmin}
+              duplicateBlokKeys={duplicateBlokKeys}
+              deletedSlotCount={deletedDefaultSlots.length}
+              onOpenBlockAudit={() => setBlockAuditModalOpen(true)}
               onAddPayment={() => {
                 setEditingPayment(null);
                 setPaymentModalOpen(true);
@@ -840,52 +853,74 @@ export default function App() {
         />
       )}
 
+      {/* Admin Block Audit Modal (Duplicate permanent delete + restore missing blocks) */}
+      {isAdmin && (
+        <BlockAuditModal
+          open={blockAuditModalOpen}
+          payments={payments}
+          deletedSlots={deletedDefaultSlots}
+          onClose={() => setBlockAuditModalOpen(false)}
+          onDeletePayment={(p) => setPendingDeletePayment(p)}
+          onRestoreSlot={(slot) => restoreDeletedBlock(activeProgram.id, slot)}
+          onRestoreAllSlots={(slots) => restoreAllDeletedBlocks(activeProgram.id, slots)}
+          onAddNewBlock={() => {
+            setEditingPayment(null);
+            setPaymentModalOpen(true);
+          }}
+        />
+      )}
+
       {/* Inline Delete Payment Confirmation Dialog */}
-      {pendingDeletePayment && (
-        <div
-          className="fixed inset-0 z-50 bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-payment-title"
-          onClick={() => setPendingDeletePayment(null)}
-        >
+      {pendingDeletePayment && (() => {
+        const isDupCopy = duplicateBlokKeys.has(getNormalizedBlokKey(pendingDeletePayment));
+        return (
           <div
-            className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-payment-title"
+            onClick={() => setPendingDeletePayment(null)}
           >
-            <div className="space-y-1.5">
-              <h2 id="delete-payment-title" className="text-base font-bold text-[#111A15]">
-                Hapus Blok / Data Warga?
-              </h2>
-              <p className="text-xs text-[#5A6B60] leading-relaxed">
-                <strong className="text-[#111A15]">
-                  Blok {formatDisplayBlok(pendingDeletePayment)}
-                  {!isPlaceholderNama(pendingDeletePayment.nama)
-                    ? ` — ${pendingDeletePayment.nama}`
-                    : ''}
-                </strong>{' '}
-                akan dihapus dari daftar program ini. Tindakan ini tidak dapat dibatalkan.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingDeletePayment(null)}
-                className="px-3.5 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-xl"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmDeletePayment()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-xl"
-              >
-                Ya, Hapus
-              </button>
+            <div
+              className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="space-y-1.5">
+                <h2 id="delete-payment-title" className="text-base font-bold text-[#111A15]">
+                  {isDupCopy ? 'Hapus Permanen Blok Ganda?' : 'Hapus Blok / Data Warga?'}
+                </h2>
+                <p className="text-xs text-[#5A6B60] leading-relaxed">
+                  <strong className="text-[#111A15]">
+                    Blok {formatDisplayBlok(pendingDeletePayment)}
+                    {!isPlaceholderNama(pendingDeletePayment.nama)
+                      ? ` — ${pendingDeletePayment.nama}`
+                      : ''}
+                  </strong>{' '}
+                  {isDupCopy
+                    ? 'adalah salinan blok ganda. Salinan ini akan dihapus permanen tanpa menghapus blok lainnya.'
+                    : 'akan dihapus permanen dari program ini. Admin dapat menambahkannya kembali lewat menu Kelola Blok.'}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeletePayment(null)}
+                  className="px-3.5 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-xl"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmDeletePayment()}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-xl"
+                >
+                  Hapus Permanen
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

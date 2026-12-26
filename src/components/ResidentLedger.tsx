@@ -1,12 +1,15 @@
 import { KeyboardEvent, memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Check,
   LayoutGrid,
+  MessageCircle,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Table2,
   Trash2,
@@ -21,10 +24,12 @@ import {
   RtZone,
   StatusFilter,
   UNIQUE_BLOCK_CODES,
+  buildWhatsappIuranSummaryUrl,
   deriveStatusBayar,
   formatBlokCode,
   formatDisplayBlok,
   formatRupiah,
+  getNormalizedBlokKey,
   isForbiddenHouseNumber,
   isPlaceholderNama,
   parseBlokInput,
@@ -47,6 +52,7 @@ export type ViewMode = 'tabel' | 'kartu';
 interface ResidentLedgerProps {
   program: DuesProgram;
   rows: ResidentPayment[];
+  allPayments: ResidentPayment[];
   totalCount: number;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -72,6 +78,9 @@ interface ResidentLedgerProps {
   onSelectPayment: (payment: ResidentPayment) => void;
   canEdit: boolean;
   canDelete: boolean;
+  duplicateBlokKeys: Set<string>;
+  deletedSlotCount: number;
+  onOpenBlockAudit: () => void;
   onAddPayment: () => void;
   onEditPayment: (payment: ResidentPayment) => void;
   onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
@@ -372,6 +381,7 @@ function useInlineRowEditor(
 interface InlineEditableRowProps {
   warga: ResidentPayment;
   isSelected: boolean;
+  isDuplicate: boolean;
   canEdit: boolean;
   canDelete: boolean;
   onSelectPayment: (payment: ResidentPayment) => void;
@@ -417,8 +427,12 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
         isSelected ? 'bg-[#EEF6F0]' : 'hover:bg-[#F7FAF8]'
       }`}
     >
-      <td className="py-2 pl-2 pr-1 md:pl-4 md:pr-1.5 align-top md:align-middle break-words">
-        <span className="block font-mono font-semibold tabular-nums text-[#111A15] leading-tight md:px-1">
+      <td
+        className={`py-2 pl-2 pr-1.5 md:pl-4 md:pr-2 align-top md:align-middle break-words border-r border-[#E9DCC0] transition-colors ${
+          isSelected ? 'bg-[#F3E7C6]' : 'bg-[#FBF5E4] group-hover:bg-[#F5EBD0]'
+        }`}
+      >
+        <span className="block font-mono font-bold tabular-nums text-[#5C3D0A] leading-tight md:px-1">
           {displayBlok}
         </span>
       </td>
@@ -430,7 +444,7 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
           <span className="text-[#87968C] md:px-1">—</span>
         ) : (
           <span
-            className={`block font-mono font-semibold tabular-nums text-[10.5px] sm:text-xs md:text-sm leading-tight md:px-1 ${iuranColorClass}`}
+            className={`block font-mono font-semibold tabular-nums text-[10.5px] sm:text-xs md:text-sm leading-tight md:px-1 whitespace-nowrap ${iuranColorClass}`}
           >
             {formatRupiah(warga.totalIuran)}
           </span>
@@ -460,6 +474,7 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
 const InlineEditableRow = memo(function InlineEditableRow({
   warga,
   isSelected,
+  isDuplicate,
   canDelete,
   onSelectPayment,
   onEditPayment,
@@ -489,34 +504,45 @@ const InlineEditableRow = memo(function InlineEditableRow({
     >
       {/* Kolom Blok */}
       <td
-        className="py-2 pl-2 pr-1 md:pl-4 md:pr-1.5 align-top md:align-middle break-words"
+        className={`py-2 pl-3 pr-2 align-middle border-r border-[#E9DCC0] transition-colors ${
+          isSelected ? 'bg-[#F3E7C6]' : 'bg-[#FBF5E4] group-hover:bg-[#F5EBD0]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <input
-          type="text"
-          maxLength={20}
-          aria-label={`Blok ${ed.displayNama || ed.displayBlok}`}
-          value={ed.blokFocused ? ed.blokDraft : ed.displayBlok}
-          onFocus={(e) => {
-            ed.setBlokFocused(true);
-            ed.setBlokDraft(ed.displayBlok);
-            const input = e.currentTarget;
-            requestAnimationFrame(() => input.select());
-          }}
-          onChange={(e) => ed.setBlokDraft(e.target.value)}
-          onBlur={() => void ed.commitBlok()}
-          onKeyDown={(e) =>
-            ed.handleFieldKeyDown(e, () => {
-              ed.setBlokFocused(false);
+        <div className="space-y-0.5">
+          <input
+            type="text"
+            maxLength={20}
+            aria-label={`Blok ${ed.displayNama || ed.displayBlok}`}
+            value={ed.blokFocused ? ed.blokDraft : ed.displayBlok}
+            onFocus={(e) => {
+              ed.setBlokFocused(true);
               ed.setBlokDraft(ed.displayBlok);
-            })
-          }
-          className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm font-mono font-semibold tabular-nums rounded-md md:rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none text-[#111A15] ${
-            ed.blokFocused
-              ? 'bg-white border-[#166534]'
-              : 'bg-transparent border-transparent hover:border-[#D4DDD6]'
-          }`}
-        />
+              const input = e.currentTarget;
+              requestAnimationFrame(() => input.select());
+            }}
+            onChange={(e) => ed.setBlokDraft(e.target.value)}
+            onBlur={() => void ed.commitBlok()}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                ed.setBlokFocused(false);
+                ed.setBlokDraft(ed.displayBlok);
+              })
+            }
+            className={`w-full min-w-0 h-8 px-2 text-sm font-mono font-bold tabular-nums rounded-lg border transition-colors focus:bg-white focus:border-[#9A6E1B] focus:ring-2 focus:ring-[#9A6E1B]/20 focus:outline-none text-[#5C3D0A] ${
+              ed.blokFocused
+                ? 'bg-white border-[#9A6E1B]'
+                : isDuplicate
+                  ? 'bg-[#FEF3C7] border-[#D9A73E] hover:border-[#B88422]'
+                  : 'bg-transparent border-transparent hover:border-[#DCC796]'
+            }`}
+          />
+          {canDelete && isDuplicate && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-[#7A540E] bg-[#FDE68A] rounded">
+              Ganda
+            </span>
+          )}
+        </div>
       </td>
 
       {/* Kolom Nama */}
@@ -580,7 +606,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
                 ed.setIuranDraft(String(warga.totalIuran));
               })
             }
-            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono font-semibold tabular-nums rounded-md md:rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
+            className="w-full min-w-0 h-8 px-2 text-sm text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
           />
         ) : (
           <button
@@ -606,7 +632,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
                 },
               });
             }}
-            className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono font-semibold tabular-nums rounded-md md:rounded-lg border transition-colors truncate focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
+            className={`w-full min-w-0 h-8 px-2 text-sm text-right font-mono font-semibold tabular-nums rounded-lg border transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
               warga.totalIuran === 0 && !ed.isBarangOnly
                 ? 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5] text-[#B91C1C]/75'
                 : ed.isBarangOnly
@@ -745,6 +771,282 @@ const InlineEditableRow = memo(function InlineEditableRow({
   );
 });
 
+/* Spacious Unclipped Mobile Inline-Editable Row for Admin & Bendahara */
+const MobileEditableRow = memo(function MobileEditableRow({
+  warga,
+  isSelected,
+  isDuplicate,
+  canDelete,
+  onSelectPayment,
+  onEditPayment,
+  onInlineUpdatePayment,
+  onDeletePayment,
+  onOpenQuickPicker,
+}: InlineEditableRowProps) {
+  const ed = useInlineRowEditor(warga, onInlineUpdatePayment);
+  const [iuranManual, setIuranManual] = useState(false);
+  const [ketManual, setKetManual] = useState(false);
+  const iuranInputRef = useRef<HTMLInputElement | null>(null);
+  const ketInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <div
+      onClick={() => onSelectPayment(warga)}
+      className={`p-3.5 space-y-2.5 transition-colors ${
+        isSelected
+          ? 'bg-[#EEF6F0]'
+          : isDuplicate && canDelete
+            ? 'bg-[#FFFBF2]'
+            : 'bg-white'
+      } ${ed.saving ? 'opacity-65' : ''}`}
+    >
+      {/* Baris 1: Blok penuh + RT + badge Ganda + tombol Edit & Hapus */}
+      <div
+        className="flex items-center justify-between gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <input
+            type="text"
+            maxLength={20}
+            aria-label={`Blok ${ed.displayNama || ed.displayBlok}`}
+            value={ed.blokFocused ? ed.blokDraft : ed.displayBlok}
+            onFocus={(e) => {
+              ed.setBlokFocused(true);
+              ed.setBlokDraft(ed.displayBlok);
+              const input = e.currentTarget;
+              requestAnimationFrame(() => input.select());
+            }}
+            onChange={(e) => ed.setBlokDraft(e.target.value)}
+            onBlur={() => void ed.commitBlok()}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                ed.setBlokFocused(false);
+                ed.setBlokDraft(ed.displayBlok);
+              })
+            }
+            className={`min-w-0 w-28 h-8 px-2.5 text-xs font-mono font-bold tabular-nums rounded-lg border transition-colors focus:bg-white focus:border-[#9A6E1B] focus:outline-none text-[#5C3D0A] ${
+              ed.blokFocused
+                ? 'bg-white border-[#9A6E1B]'
+                : isDuplicate && canDelete
+                  ? 'bg-[#FEF3C7] border-[#D9A73E]'
+                  : 'bg-[#FBF5E4] border-[#E0CFA4]'
+            }`}
+          />
+          <span className="text-[11px] font-medium text-[#5A6B60] whitespace-nowrap shrink-0">
+            {warga.rt}
+          </span>
+          {canDelete && isDuplicate && (
+            <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#926B20] bg-[#FEF3C7] rounded whitespace-nowrap shrink-0">
+              Ganda
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => onEditPayment(warga)}
+            title="Edit data lengkap"
+            aria-label={`Edit ${ed.displayNama || ed.displayBlok}`}
+            className="p-2 text-[#4D5E53] bg-[#F3F6F4] hover:text-[#111A15] hover:bg-[#E7EEE9] rounded-lg transition-colors"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onDeletePayment(warga)}
+              title="Hapus permanen blok ini"
+              aria-label={`Hapus ${ed.displayNama || ed.displayBlok}`}
+              className="p-2 text-[#B91C1C] bg-[#FDF2F2] hover:bg-[#FAE2E2] rounded-lg transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Baris 2: Nama Warga & Iuran sejajar */}
+      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <input
+          type="text"
+          maxLength={80}
+          aria-label={`Nama warga ${ed.displayBlok}`}
+          value={ed.namaFocused ? ed.namaDraft : ed.displayNama}
+          placeholder="+ Nama warga"
+          onFocus={() => {
+            ed.setNamaFocused(true);
+            ed.setNamaDraft(ed.displayNama);
+          }}
+          onChange={(e) => ed.setNamaDraft(e.target.value)}
+          onBlur={() => void ed.commitNama()}
+          onKeyDown={(e) =>
+            ed.handleFieldKeyDown(e, () => {
+              ed.setNamaFocused(false);
+              ed.setNamaDraft(ed.displayNama);
+            })
+          }
+          className={`flex-1 min-w-0 h-9 px-3 text-sm font-medium rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:outline-none text-[#111A15] placeholder:text-[#8E9E93] ${
+            ed.namaFocused
+              ? 'bg-white border-[#166534]'
+              : ed.displayNama
+                ? 'bg-[#FAFBF9] border-[#E2EAE4]'
+                : 'bg-white border-dashed border-[#CFD9D2]'
+          }`}
+        />
+
+        {iuranManual ? (
+          <input
+            ref={iuranInputRef}
+            type="text"
+            inputMode="numeric"
+            aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
+            value={ed.iuranDraft}
+            placeholder="Nominal Rp"
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+              ed.setIuranDraft(digits);
+            }}
+            onBlur={() => {
+              setIuranManual(false);
+              void ed.commitIuran();
+            }}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                setIuranManual(false);
+                ed.setIuranFocused(false);
+                ed.setIuranDraft(String(warga.totalIuran));
+              })
+            }
+            className="w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] focus:outline-none text-[#111A15]"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`Pilih nominal iuran ${ed.displayNama || ed.displayBlok}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuickPicker({
+                kind: 'iuran',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: warga.totalIuran,
+                onSelectPreset: (val) => {
+                  void ed.applyIuranPreset(Number(val));
+                },
+                onSelectManual: () => {
+                  setIuranManual(true);
+                  ed.setIuranFocused(true);
+                  ed.setIuranDraft(warga.totalIuran > 0 ? String(warga.totalIuran) : '');
+                  requestAnimationFrame(() => {
+                    iuranInputRef.current?.focus();
+                    iuranInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono font-semibold tabular-nums rounded-lg border transition-colors whitespace-nowrap ${
+              warga.totalIuran === 0 && !ed.isBarangOnly
+                ? 'bg-white border-dashed border-[#CFD9D2] text-[#B91C1C]/80'
+                : ed.isBarangOnly
+                  ? 'bg-[#FAFBF9] border-[#E2EAE4] text-[#87968C]'
+                  : `bg-[#FAFBF9] border-[#E2EAE4] ${ed.iuranColorClass}`
+            }`}
+          >
+            {ed.isBarangOnly ? 'Barang' : formatRupiah(warga.totalIuran)}
+          </button>
+        )}
+      </div>
+
+      {/* Baris 3: Barang & Keterangan sejajar */}
+      <div className="grid grid-cols-2 gap-2" onClick={(e) => e.stopPropagation()}>
+        <input
+          type="text"
+          maxLength={160}
+          aria-label={`Barang ${ed.displayNama || ed.displayBlok}`}
+          value={ed.barangFocused ? ed.barangDraft : ed.barangText}
+          placeholder="+ Barang"
+          onFocus={() => {
+            ed.setBarangFocused(true);
+            ed.setBarangDraft(ed.barangText);
+          }}
+          onChange={(e) => ed.setBarangDraft(e.target.value)}
+          onBlur={() => void ed.commitBarang()}
+          onKeyDown={(e) =>
+            ed.handleFieldKeyDown(e, () => {
+              ed.setBarangFocused(false);
+              ed.setBarangDraft(ed.barangText);
+            })
+          }
+          className={`w-full min-w-0 h-9 px-3 text-xs rounded-lg border transition-colors focus:bg-white focus:border-[#166534] focus:outline-none ${
+            ed.barangFocused
+              ? 'bg-white border-[#166534] text-[#111A15]'
+              : ed.barangText
+                ? 'bg-[#FAFBF9] border-[#E2EAE4] font-medium text-[#166534]'
+                : 'bg-white border-dashed border-[#CFD9D2] text-[#111A15] placeholder:text-[#8E9E93]'
+          }`}
+        />
+
+        {ketManual ? (
+          <input
+            ref={ketInputRef}
+            type="text"
+            maxLength={200}
+            aria-label={`Keterangan ${ed.displayNama || ed.displayBlok}`}
+            value={ed.ketDraft}
+            placeholder="Keterangan..."
+            onChange={(e) => ed.setKetDraft(e.target.value)}
+            onBlur={() => {
+              setKetManual(false);
+              void ed.commitKeterangan();
+            }}
+            onKeyDown={(e) =>
+              ed.handleFieldKeyDown(e, () => {
+                setKetManual(false);
+                ed.setKetFocused(false);
+                ed.setKetDraft(ed.keteranganCombined);
+              })
+            }
+            className="w-full min-w-0 h-9 px-3 text-xs rounded-lg border bg-white border-[#166534] focus:outline-none text-[#111A15]"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`Pilih keterangan ${ed.displayNama || ed.displayBlok}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuickPicker({
+                kind: 'keterangan',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: ed.keteranganCombined,
+                onSelectPreset: (val) => {
+                  void ed.applyKeteranganPreset(String(val));
+                },
+                onSelectManual: () => {
+                  setKetManual(true);
+                  ed.setKetFocused(true);
+                  ed.setKetDraft(ed.keteranganCombined);
+                  requestAnimationFrame(() => {
+                    ketInputRef.current?.focus();
+                    ketInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`w-full min-w-0 h-9 px-3 text-xs text-left rounded-lg border transition-colors truncate ${
+              ed.keteranganCombined
+                ? 'bg-[#FAFBF9] border-[#E2EAE4] text-[#394A40]'
+                : 'bg-white border-dashed border-[#CFD9D2] text-[#8E9E93]'
+            }`}
+          >
+            {ed.keteranganCombined || '+ Ket.'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
+
 interface InlineQuickAddProps {
   targetPerRumah: number;
   onCreate: (input: PaymentInput) => Promise<void>;
@@ -831,7 +1133,7 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
   return (
     <>
       <tr className="bg-[#F6FAF7]/90 border-t border-[#DCE6DF]">
-        <td className="py-2 pl-2 pr-1 md:py-2.5 md:pl-4 md:pr-1.5">
+        <td className="py-2 pl-2 pr-1.5 md:py-2.5 md:pl-4 md:pr-2 bg-[#FBF5E4]/85 border-r border-[#E9DCC0]">
           <input
             type="text"
             maxLength={20}
@@ -844,7 +1146,7 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
             onBlur={formatBlokOnBlur}
             onKeyDown={handleKeyDown}
             placeholder="B1.1"
-            className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm font-mono font-semibold bg-white border border-[#CED8D0] rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:border-[#166534] focus:ring-2 focus:ring-[#166534]/15 focus:outline-none"
+            className="w-full min-w-0 h-7 md:h-8 px-1.5 md:px-2 text-[10.5px] sm:text-xs md:text-sm font-mono font-bold bg-white border border-[#DFCFA7] rounded-md md:rounded-lg text-[#5C3D0A] placeholder:text-[#A89160] focus:border-[#9A6E1B] focus:ring-2 focus:ring-[#9A6E1B]/20 focus:outline-none"
           />
         </td>
         <td className="py-2 px-1 md:py-2.5 md:px-2">
@@ -999,9 +1301,205 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
   );
 }
 
+function MobileQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQuickAddProps) {
+  const [blokText, setBlokText] = useState('');
+  const [namaText, setNamaText] = useState('');
+  const [iuranText, setIuranText] = useState('');
+  const [barangText, setBarangText] = useState('');
+  const [ketText, setKetText] = useState('');
+  const [iuranManual, setIuranManual] = useState(false);
+  const [ketManual, setKetManual] = useState(false);
+  const iuranInputRef = useRef<HTMLInputElement | null>(null);
+  const ketInputRef = useRef<HTMLInputElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errorHint, setErrorHint] = useState<string | null>(null);
+
+  const canSubmit = blokText.trim().length > 0 && !saving;
+  const parsedQuickIuran = iuranText.trim() === '' ? 0 : Number.parseInt(iuranText, 10) || 0;
+
+  const handleSave = async () => {
+    setErrorHint(null);
+    const parsedBlok = parseBlokInput(blokText);
+    if (!parsedBlok) {
+      setErrorHint('Format blok contoh: B1.1, C1 5, atau B1 no 1');
+      return;
+    }
+    if (isForbiddenHouseNumber(parsedBlok.nomorRumah)) {
+      setErrorHint('Sesuai denah Mabu Park, pada tiap blok tidak ada nomor 13.');
+      return;
+    }
+    const cleanNama = namaText.trim() || PLACEHOLDER_NAMA_SENTINEL;
+    const clampedIuran = Math.max(0, Math.min(100000000, parsedQuickIuran));
+    const cleanBarang = barangText.trim().slice(0, 160);
+    const cleanKet = ketText.trim().slice(0, 200);
+    const derivedStatus = deriveStatusBayar(clampedIuran, cleanBarang, targetPerRumah);
+
+    setSaving(true);
+    try {
+      await onCreate({
+        blokGroup: parsedBlok.blokGroup,
+        nomorRumah: parsedBlok.nomorRumah,
+        rt: parsedBlok.rt,
+        nama: cleanNama.slice(0, 80),
+        statusBayar: derivedStatus,
+        totalIuran: clampedIuran,
+        sumbanganBarang: cleanBarang,
+        partisipasi: [],
+        catatan: cleanKet,
+      });
+      setBlokText('');
+      setNamaText('');
+      setIuranText('');
+      setBarangText('');
+      setKetText('');
+      setIuranManual(false);
+      setKetManual(false);
+    } catch {
+      setErrorHint('Gagal menyimpan. Coba lagi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="p-3.5 bg-[#F4FAF6] border-t border-[#DCE6DF] space-y-2.5">
+      <p className="text-[11px] font-semibold text-[#166534]">Tambah Blok / Warga Baru</p>
+      {errorHint && (
+        <p className="text-xs font-medium text-[#B91C1C] bg-[#FDF2F2] border border-[#EBCACA] rounded-lg px-2.5 py-1.5">
+          {errorHint}
+        </p>
+      )}
+      <input
+        type="text"
+        maxLength={20}
+        aria-label="Blok warga baru"
+        value={blokText}
+        onChange={(e) => {
+          setBlokText(e.target.value);
+          if (errorHint) setErrorHint(null);
+        }}
+        onBlur={() => {
+          const parsed = parseBlokInput(blokText);
+          if (parsed) setBlokText(formatBlokCode(parsed.blokGroup, parsed.nomorRumah));
+        }}
+        placeholder="Blok (mis. B1.1, C1 5)"
+        className="w-full h-9 px-3 text-xs font-mono font-bold bg-[#FBF5E4] border border-[#E0CFA4] rounded-lg text-[#5C3D0A] placeholder:text-[#A89160] focus:bg-white focus:border-[#9A6E1B] focus:outline-none"
+      />
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          maxLength={80}
+          aria-label="Nama warga baru"
+          value={namaText}
+          onChange={(e) => setNamaText(e.target.value)}
+          placeholder="+ Nama warga"
+          className="flex-1 min-w-0 h-9 px-3 text-xs bg-white border border-[#CED8D0] rounded-lg text-[#111A15] placeholder:text-[#8E9E93] focus:border-[#166534] focus:outline-none"
+        />
+        {iuranManual ? (
+          <input
+            ref={iuranInputRef}
+            type="text"
+            inputMode="numeric"
+            aria-label="Iuran warga baru"
+            value={iuranText}
+            onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
+            onBlur={() => setIuranManual(false)}
+            placeholder="Nominal Rp"
+            className="w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono tabular-nums bg-white border border-[#166534] rounded-lg text-[#111A15] focus:outline-none"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              onOpenQuickPicker({
+                kind: 'iuran',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: parsedQuickIuran,
+                onSelectPreset: (val) => setIuranText(String(val)),
+                onSelectManual: () => {
+                  setIuranManual(true);
+                  requestAnimationFrame(() => {
+                    iuranInputRef.current?.focus();
+                    iuranInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono tabular-nums bg-white border border-[#CED8D0] rounded-lg whitespace-nowrap ${
+              parsedQuickIuran > 0 ? 'font-semibold text-[#111A15]' : 'text-[#8E9E93]'
+            }`}
+          >
+            {parsedQuickIuran > 0 ? formatRupiah(parsedQuickIuran) : 'Pilih Nominal'}
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          maxLength={160}
+          aria-label="Sumbangan barang warga baru"
+          value={barangText}
+          onChange={(e) => setBarangText(e.target.value)}
+          placeholder="+ Barang"
+          className="flex-1 min-w-0 h-9 px-3 text-xs bg-white border border-[#CED8D0] rounded-lg text-[#111A15] placeholder:text-[#8E9E93] focus:border-[#166534] focus:outline-none"
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        {ketManual ? (
+          <input
+            ref={ketInputRef}
+            type="text"
+            maxLength={200}
+            aria-label="Keterangan warga baru"
+            value={ketText}
+            onChange={(e) => setKetText(e.target.value)}
+            onBlur={() => setKetManual(false)}
+            placeholder="Keterangan..."
+            className="flex-1 min-w-0 h-9 px-3 text-xs bg-white border border-[#166534] rounded-lg text-[#111A15] focus:outline-none"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              onOpenQuickPicker({
+                kind: 'keterangan',
+                anchorRect: e.currentTarget.getBoundingClientRect(),
+                currentValue: ketText,
+                onSelectPreset: (val) => setKetText(String(val)),
+                onSelectManual: () => {
+                  setKetManual(true);
+                  requestAnimationFrame(() => {
+                    ketInputRef.current?.focus();
+                    ketInputRef.current?.select();
+                  });
+                },
+              });
+            }}
+            className={`flex-1 min-w-0 h-9 px-3 text-xs text-left bg-white border border-[#CED8D0] rounded-lg truncate ${
+              ketText.trim() ? 'text-[#111A15]' : 'text-[#8E9E93]'
+            }`}
+          >
+            {ketText.trim() || '+ Keterangan'}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={!canSubmit}
+          onClick={() => void handleSave()}
+          className="inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0"
+        >
+          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{saving ? '...' : 'Simpan'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ResidentLedger({
   program,
   rows,
+  allPayments,
   totalCount,
   searchQuery,
   onSearchChange,
@@ -1023,6 +1521,9 @@ export function ResidentLedger({
   onSelectPayment,
   canEdit,
   canDelete,
+  duplicateBlokKeys,
+  deletedSlotCount,
+  onOpenBlockAudit,
   onAddPayment,
   onEditPayment,
   onInlineUpdatePayment,
@@ -1032,6 +1533,11 @@ export function ResidentLedger({
   const subtotalIuran = rows.reduce((sum, w) => sum + w.totalIuran, 0);
   const subtotalTarget = rows.length * program.targetPerRumah;
   const jumlahBarang = rows.filter((w) => Boolean(w.sumbanganBarang?.trim())).length;
+  const totalPartisipasiIuran = allPayments.filter((w) => w.totalIuran > 0).length;
+  const hasAnyParticipation =
+    totalPartisipasiIuran > 0 ||
+    allPayments.some((w) => Boolean(w.sumbanganBarang?.trim()));
+  const waSummaryUrl = buildWhatsappIuranSummaryUrl(program, allPayments);
 
   const [quickPicker, setQuickPicker] = useState<QuickPickerRequest | null>(null);
   const openQuickPicker = useCallback((request: QuickPickerRequest) => {
@@ -1252,16 +1758,62 @@ export function ResidentLedger({
               </select>
             </div>
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#166534] hover:bg-[#EFF6F1] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Reset Filter</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {hasAnyParticipation && (
+                <a
+                  href={waSummaryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Bagikan rekap keseluruhan iuran warga yang sudah berpartisipasi ke WhatsApp"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Share Rekap WA ({totalPartisipasiIuran})</span>
+                </a>
+              )}
+
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={onOpenBlockAudit}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    duplicateBlokKeys.size > 0
+                      ? 'bg-[#FEF3C7] border-[#E8D090] text-[#926B20] hover:bg-[#FDE68A]'
+                      : deletedSlotCount > 0
+                        ? 'bg-[#EFF6F1] border-[#C6DACA] text-[#166534] hover:bg-[#E1EFE5]'
+                        : 'bg-white border-[#D4DDD6] text-[#394A40] hover:bg-[#F3F6F4]'
+                  }`}
+                >
+                  {duplicateBlokKeys.size > 0 ? (
+                    <>
+                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Blok Ganda ({duplicateBlokKeys.size})</span>
+                    </>
+                  ) : deletedSlotCount > 0 ? (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Blok Terhapus ({deletedSlotCount})</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Kelola Blok</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#166534] hover:bg-[#EFF6F1] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Reset Filter</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1300,189 +1852,265 @@ export function ResidentLedger({
             </div>
           </div>
         ) : viewMode === 'tabel' ? (
-          /* Unified 5-Column Ledger Table (Blok - Nama - Iuran - Barang - Keterangan) fitting mobile & desktop with zero horizontal overflow */
-          <div className="w-full overflow-hidden">
-            <table className="w-full table-fixed text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E8EEEA] bg-[#F8FAF8] text-[10px] sm:text-xs font-semibold sm:font-medium text-[#4D5E53]">
-                  <th
-                    scope="col"
-                    className={`py-2.5 pl-2 pr-1 md:py-3.5 md:pl-5 md:pr-2 ${
-                      canEdit ? 'w-[14%] md:w-[12%]' : 'w-[15%] md:w-[13%]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('blok')}
-                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
-                        sortField === 'blok' ? 'text-[#166534]' : ''
-                      }`}
-                    >
-                      <span>Blok</span>
-                      <span className="hidden sm:inline-flex">
-                        <SortIcon field="blok" activeField={sortField} direction={sortDirection} />
-                      </span>
-                    </button>
-                  </th>
-                  <th
-                    scope="col"
-                    className={`py-2.5 px-1 md:py-3.5 md:px-3 ${
-                      canEdit ? 'w-[21%] md:w-[22%]' : 'w-[23%] md:w-[23%]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('nama')}
-                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
-                        sortField === 'nama' ? 'text-[#166534]' : ''
-                      }`}
-                    >
-                      <span>
-                        Nama<span className="hidden md:inline"> Warga</span>
-                      </span>
-                      <span className="hidden sm:inline-flex">
-                        <SortIcon field="nama" activeField={sortField} direction={sortDirection} />
-                      </span>
-                    </button>
-                  </th>
-                  <th
-                    scope="col"
-                    className={`py-2.5 px-1 md:py-3.5 md:px-3 text-right ${
-                      canEdit ? 'w-[19%] md:w-[16%]' : 'w-[21%] md:w-[17%]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('totalIuran')}
-                      className={`inline-flex items-center justify-end gap-1 hover:text-[#111A15] whitespace-nowrap ml-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
-                        sortField === 'totalIuran' ? 'text-[#166534]' : ''
-                      }`}
-                    >
-                      <span>Iuran</span>
-                      <span className="hidden sm:inline-flex">
-                        <SortIcon
-                          field="totalIuran"
-                          activeField={sortField}
-                          direction={sortDirection}
-                        />
-                      </span>
-                    </button>
-                  </th>
-                  <th
-                    scope="col"
-                    className={`py-2.5 px-1 md:py-3.5 md:px-3 ${
-                      canEdit ? 'w-[18%] md:w-[20%]' : 'w-[20%] md:w-[22%]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('sumbanganBarang')}
-                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
-                        sortField === 'sumbanganBarang' ? 'text-[#166534]' : ''
-                      }`}
-                    >
-                      <span>Barang</span>
-                      <span className="hidden sm:inline-flex">
-                        <SortIcon
-                          field="sumbanganBarang"
-                          activeField={sortField}
-                          direction={sortDirection}
-                        />
-                      </span>
-                    </button>
-                  </th>
-                  <th
-                    scope="col"
-                    className={`py-2.5 pl-1 ${canEdit ? 'pr-1 md:pr-3 w-[20%] md:w-[21%]' : 'pr-2 md:pr-5 w-[21%] md:w-[25%]'} md:py-3.5 md:pl-3`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('partisipasi')}
-                      className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
-                        sortField === 'partisipasi' ? 'text-[#166534]' : ''
-                      }`}
-                    >
-                      <span>Keterangan</span>
-                      <span className="hidden sm:inline-flex">
-                        <SortIcon
-                          field="partisipasi"
-                          activeField={sortField}
-                          direction={sortDirection}
-                        />
-                      </span>
-                    </button>
-                  </th>
-                  {canEdit && (
-                    <th
-                      scope="col"
-                      className="py-2.5 pl-0.5 pr-1.5 md:py-3.5 md:pl-2 md:pr-5 text-right whitespace-nowrap w-[8%] md:w-[9%]"
-                    >
-                      <span className="hidden md:inline">Edit</span>
-                      <span className="sr-only md:hidden">Edit</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EEF2EF] text-[11px] sm:text-xs md:text-sm">
-                {rows.map((warga) =>
-                  canEdit ? (
-                    <InlineEditableRow
-                      key={warga.id}
-                      warga={warga}
-                      isSelected={selectedPaymentId === warga.id}
-                      canEdit={canEdit}
-                      canDelete={canDelete}
-                      onSelectPayment={onSelectPayment}
-                      onEditPayment={onEditPayment}
-                      onInlineUpdatePayment={onInlineUpdatePayment}
-                      onDeletePayment={onDeletePayment}
-                      onOpenQuickPicker={openQuickPicker}
-                    />
-                  ) : (
-                    <ReadOnlyLedgerRow
-                      key={warga.id}
-                      warga={warga}
-                      isSelected={selectedPaymentId === warga.id}
-                      onSelectPayment={onSelectPayment}
-                    />
-                  ),
-                )}
-                {canEdit && !hasActiveFilters && (
-                  <InlineQuickAdd
+          <>
+            {/* Mobile Editable Cards View (Zero Clipping for Admin / Bendahara) */}
+            {canEdit && (
+              <div className="md:hidden divide-y divide-[#E6ECE7]">
+                {rows.map((warga) => (
+                  <MobileEditableRow
+                    key={warga.id}
+                    warga={warga}
+                    isSelected={selectedPaymentId === warga.id}
+                    isDuplicate={duplicateBlokKeys.has(getNormalizedBlokKey(warga))}
+                    canEdit={canEdit}
+                    canDelete={canDelete}
+                    onSelectPayment={onSelectPayment}
+                    onEditPayment={onEditPayment}
+                    onInlineUpdatePayment={onInlineUpdatePayment}
+                    onDeletePayment={onDeletePayment}
+                    onOpenQuickPicker={openQuickPicker}
+                  />
+                ))}
+                {!hasActiveFilters && (
+                  <MobileQuickAdd
                     targetPerRumah={program.targetPerRumah}
                     onCreate={onInlineCreatePayment}
                     onOpenQuickPicker={openQuickPicker}
                   />
                 )}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-[10.5px] sm:text-xs font-medium text-[#4D5E53]">
-                  <td colSpan={2} className="py-2.5 pl-2 pr-1 md:py-3.5 md:pl-5 md:pr-2 tabular-nums">
-                    Total: {rows.length} rumah
-                    <span className="hidden md:inline">
-                      {' '}
-                      (target {formatRupiah(subtotalTarget)})
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-1 md:py-3.5 md:px-3 text-right font-mono text-[10.5px] sm:text-xs md:text-sm font-semibold tabular-nums text-[#111A15]">
+                <div className="px-3.5 py-3 bg-[#F8FAF8] border-t border-[#DFE6E1] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#4D5E53] tabular-nums">
+                  <span>Total: {rows.length} rumah</span>
+                  <span className="font-mono font-bold text-[#111A15] whitespace-nowrap">
                     {formatRupiah(subtotalIuran)}
-                  </td>
-                  <td className="py-2.5 px-1 md:py-3.5 md:px-3 font-medium text-[#166534] tabular-nums">
-                    {jumlahBarang > 0 ? `${jumlahBarang} barang` : '—'}
-                  </td>
-                  <td
-                    colSpan={canEdit ? 2 : 1}
-                    className="py-2.5 pl-1 pr-2 md:py-3.5 md:pl-3 md:pr-5 text-right tabular-nums"
-                  >
+                  </span>
+                  {jumlahBarang > 0 && (
+                    <span className="text-[#166534] font-semibold whitespace-nowrap">
+                      {jumlahBarang} barang
+                    </span>
+                  )}
+                  <span className="whitespace-nowrap">
                     {subtotalTarget > 0
                       ? `${Math.round((subtotalIuran / subtotalTarget) * 1000) / 10}%`
                       : '0%'}
-                    <span className="hidden md:inline"> target</span>
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </span>
+                  {hasAnyParticipation && (
+                    <a
+                      href={waSummaryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Bagikan rekap keseluruhan iuran ke WhatsApp"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                      <span>Share Rekap WA</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Desktop Ledger Table (and Public Table) with Scroll Safety & Zero Clipping */}
+            <div className={`${canEdit ? 'hidden md:block' : 'block'} w-full overflow-x-auto`}>
+              <table
+                className={`w-full table-fixed text-left border-collapse ${
+                  canEdit ? 'min-w-[820px]' : 'min-w-[560px] md:min-w-0'
+                }`}
+              >
+                <thead>
+                  <tr className="border-b border-[#E8EEEA] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
+                    <th
+                      scope="col"
+                      className={`py-3 pl-4 pr-2 md:py-3.5 md:pl-5 bg-[#F4E9CC] text-[#6B4A10] border-r border-[#E4D5B1] ${
+                        canEdit ? 'w-[14%]' : 'w-[16%] md:w-[13%]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSortChange('blok')}
+                        className={`inline-flex items-center gap-1 font-bold hover:text-[#4A3207] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6E1B] rounded ${
+                          sortField === 'blok' ? 'text-[#4A3207]' : 'text-[#6B4A10]'
+                        }`}
+                      >
+                        <span>Blok</span>
+                        <span className="hidden sm:inline-flex">
+                          <SortIcon field="blok" activeField={sortField} direction={sortDirection} />
+                        </span>
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      className={`py-3 px-2 md:py-3.5 md:px-3 ${
+                        canEdit ? 'w-[20%]' : 'w-[22%] md:w-[23%]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSortChange('nama')}
+                        className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                          sortField === 'nama' ? 'text-[#166534]' : ''
+                        }`}
+                      >
+                        <span>
+                          Nama<span className="hidden md:inline"> Warga</span>
+                        </span>
+                        <span className="hidden sm:inline-flex">
+                          <SortIcon field="nama" activeField={sortField} direction={sortDirection} />
+                        </span>
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      className={`py-3 px-2 md:py-3.5 md:px-3 text-right ${
+                        canEdit ? 'w-[19%]' : 'w-[22%] md:w-[19%]'
+                      }`}
+                    >
+                      <div className="inline-flex items-center justify-end gap-1 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => onSortChange('totalIuran')}
+                          className={`inline-flex items-center justify-end gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                            sortField === 'totalIuran' ? 'text-[#166534]' : ''
+                          }`}
+                        >
+                          <span>Iuran</span>
+                          <span className="hidden sm:inline-flex">
+                            <SortIcon
+                              field="totalIuran"
+                              activeField={sortField}
+                              direction={sortDirection}
+                            />
+                          </span>
+                        </button>
+                        {hasAnyParticipation && (
+                          <a
+                            href={waSummaryUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Share rekap keseluruhan iuran via WhatsApp"
+                            aria-label="Share rekap keseluruhan iuran via WhatsApp"
+                            className="inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-md text-[#15803D] hover:bg-[#E7F5EC] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534]"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </th>
+                    <th
+                      scope="col"
+                      className={`py-3 px-2 md:py-3.5 md:px-3 ${
+                        canEdit ? 'w-[18%]' : 'w-[20%] md:w-[22%]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSortChange('sumbanganBarang')}
+                        className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                          sortField === 'sumbanganBarang' ? 'text-[#166534]' : ''
+                        }`}
+                      >
+                        <span>Barang</span>
+                        <span className="hidden sm:inline-flex">
+                          <SortIcon
+                            field="sumbanganBarang"
+                            activeField={sortField}
+                            direction={sortDirection}
+                          />
+                        </span>
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      className={`py-3 pl-2 ${canEdit ? 'pr-3 w-[19%]' : 'pr-4 md:pr-5 w-[20%] md:w-[23%]'} md:py-3.5 md:pl-3`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSortChange('partisipasi')}
+                        className={`inline-flex items-center gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                          sortField === 'partisipasi' ? 'text-[#166534]' : ''
+                        }`}
+                      >
+                        <span>Keterangan</span>
+                        <span className="hidden sm:inline-flex">
+                          <SortIcon
+                            field="partisipasi"
+                            activeField={sortField}
+                            direction={sortDirection}
+                          />
+                        </span>
+                      </button>
+                    </th>
+                    {canEdit && (
+                      <th
+                        scope="col"
+                        className="py-3 pl-2 pr-5 md:py-3.5 text-right whitespace-nowrap w-[10%]"
+                      >
+                        <span>Aksi</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF2EF] text-xs md:text-sm">
+                  {rows.map((warga) =>
+                    canEdit ? (
+                      <InlineEditableRow
+                        key={warga.id}
+                        warga={warga}
+                        isSelected={selectedPaymentId === warga.id}
+                        isDuplicate={duplicateBlokKeys.has(getNormalizedBlokKey(warga))}
+                        canEdit={canEdit}
+                        canDelete={canDelete}
+                        onSelectPayment={onSelectPayment}
+                        onEditPayment={onEditPayment}
+                        onInlineUpdatePayment={onInlineUpdatePayment}
+                        onDeletePayment={onDeletePayment}
+                        onOpenQuickPicker={openQuickPicker}
+                      />
+                    ) : (
+                      <ReadOnlyLedgerRow
+                        key={warga.id}
+                        warga={warga}
+                        isSelected={selectedPaymentId === warga.id}
+                        onSelectPayment={onSelectPayment}
+                      />
+                    ),
+                  )}
+                  {canEdit && !hasActiveFilters && (
+                    <InlineQuickAdd
+                      targetPerRumah={program.targetPerRumah}
+                      onCreate={onInlineCreatePayment}
+                      onOpenQuickPicker={openQuickPicker}
+                    />
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
+                    <td colSpan={2} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5 tabular-nums">
+                      Total: {rows.length} rumah
+                      <span className="hidden md:inline">
+                        {' '}
+                        (target {formatRupiah(subtotalTarget)})
+                      </span>
+                    </td>
+                    <td className="py-3 px-2 md:py-3.5 md:px-3 text-right font-mono text-xs md:text-sm font-semibold tabular-nums text-[#111A15] whitespace-nowrap">
+                      {formatRupiah(subtotalIuran)}
+                    </td>
+                    <td className="py-3 px-2 md:py-3.5 md:px-3 font-medium text-[#166534] tabular-nums whitespace-nowrap">
+                      {jumlahBarang > 0 ? `${jumlahBarang} barang` : '—'}
+                    </td>
+                    <td
+                      colSpan={canEdit ? 2 : 1}
+                      className="py-3 pl-2 pr-4 md:py-3.5 md:pl-3 md:pr-5 text-right tabular-nums whitespace-nowrap"
+                    >
+                      {subtotalTarget > 0
+                        ? `${Math.round((subtotalIuran / subtotalTarget) * 1000) / 10}%`
+                        : '0%'}
+                      <span className="hidden md:inline"> target</span>
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
         ) : (
           /* Modern Block Card Grid View */
           <div className="p-4 sm:p-5 space-y-5">
@@ -1512,11 +2140,11 @@ export function ResidentLedger({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-lg bg-[#EFF5F1] text-[#166534] text-xs font-bold font-mono inline-flex items-center justify-center shrink-0">
+                        <span className="w-9 h-9 rounded-lg bg-[#FBF5E4] border border-[#E6D6AE] text-[#6B4A10] text-xs font-bold font-mono inline-flex items-center justify-center shrink-0">
                           {getInitials(warga.nama, warga.blokGroup)}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold font-mono tabular-nums text-[#166534]">
+                          <p className="text-xs font-bold font-mono tabular-nums text-[#6B4A10]">
                             Blok {formatDisplayBlok(warga)}
                           </p>
                           {!isPlaceholderNama(warga.nama) && (

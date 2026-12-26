@@ -571,6 +571,63 @@ export function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
+export function formatWhatsappBlockLabel(
+  warga: Pick<ResidentPayment, 'blokGroup' | 'nomorRumah'>,
+): string {
+  const group = warga.blokGroup.replace('-S', '').trim().toUpperCase();
+  const num = warga.nomorRumah.trim();
+  const compact = /\d$/.test(group) ? `${group}.${num}` : `${group}${num}`;
+  return `Blok ${compact}`;
+}
+
+export function formatWhatsappNominal(amount: number): string {
+  const rounded = Math.max(0, Math.round(Number.isFinite(amount) ? amount : 0));
+  return `Rp. ${rounded.toLocaleString('id-ID')}`;
+}
+
+export function buildWhatsappIuranSummaryMessage(
+  program: Pick<DuesProgram, 'nama'>,
+  allItems: ResidentPayment[],
+): string {
+  const paidMoney = allItems.filter((w) => w.totalIuran > 0).sort(compareBlok);
+  const barangOnlyCount = allItems.filter(
+    (w) => w.totalIuran === 0 && Boolean(w.sumbanganBarang?.trim()),
+  ).length;
+  const totalTerkumpul = paidMoney.reduce((sum, w) => sum + w.totalIuran, 0);
+
+  const itemLines = paidMoney.map(
+    (w) => `${formatWhatsappBlockLabel(w)} ${formatWhatsappNominal(w.totalIuran)}`,
+  );
+
+  const programName = program.nama.trim() || 'Iuran Perluasan Musholla Al-Ikhlas Mabu Park';
+
+  const sections = [
+    `Assalamu'alaikum Wr. Wb.`,
+    `Berikut informasi terkini *${programName}*:`,
+    '',
+    itemLines.length > 0 ? itemLines.join('\n') : 'Belum ada data iuran masuk.',
+    '',
+    `Total partisipasi: *${paidMoney.length} warga*${
+      barangOnlyCount > 0 ? ` (+ ${barangOnlyCount} warga partisipasi barang)` : ''
+    }`,
+    `Total uang terkumpul: *${formatWhatsappNominal(totalTerkumpul)}*`,
+    '',
+    `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10. Semoga menjadi amal jariyah yang berkah dan bermanfaat bagi kita semua. Aamiin.`,
+    `Wassalamu'alaikum Wr. Wb.`,
+  ];
+
+  return sections.join('\n');
+}
+
+export function buildWhatsappIuranSummaryUrl(
+  program: Pick<DuesProgram, 'nama'>,
+  allItems: ResidentPayment[],
+): string {
+  return `https://wa.me/?text=${encodeURIComponent(
+    buildWhatsappIuranSummaryMessage(program, allItems),
+  )}`;
+}
+
 export function getPersenBayar(totalIuran: number, targetPerRumah: number): number {
   if (targetPerRumah <= 0) return 0;
   return Math.min(100, Math.round((totalIuran / targetPerRumah) * 100));
@@ -598,7 +655,7 @@ export function compareBlok(a: ResidentPayment, b: ResidentPayment): number {
 }
 
 // Bangun katalog lengkap seluruh unit rumah di semua blok Mabu Park sesuai denah (tanpa no. 13)
-interface BlockUnitSlot {
+export interface BlockUnitSlot {
   key: string;
   blokKey: string;
   blokGroup: string;
@@ -739,6 +796,59 @@ export function mergePaymentsWithAllBlocks(persistedPayments: ResidentPayment[])
   }
 
   return merged.sort(compareBlok);
+}
+
+export function getNormalizedBlokKey(
+  item: Pick<ResidentPayment, 'blokGroup' | 'nomorRumah'>,
+): string {
+  const cleanGroup = item.blokGroup.replace('-S', '').trim().toUpperCase();
+  const cleanNum = normalizeHouseNumber(item.nomorRumah).toUpperCase();
+  return `${cleanGroup}__${cleanNum}`;
+}
+
+export function getDuplicateBlokKeys(payments: ResidentPayment[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const p of payments) {
+    if (isDeletedSlotPayment(p)) continue;
+    const key = getNormalizedBlokKey(p);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const duplicates = new Set<string>();
+  for (const [key, count] of counts.entries()) {
+    if (count > 1) duplicates.add(key);
+  }
+  return duplicates;
+}
+
+export function getDeletedDefaultBlockSlots(persistedPayments: ResidentPayment[]): BlockUnitSlot[] {
+  const deletedRtKeys = new Set<string>();
+  const deletedBlokKeys = new Set<string>();
+  const activeRtKeys = new Set<string>();
+  const activeBlokKeys = new Set<string>();
+
+  for (const payment of persistedPayments) {
+    const cleanGroup = payment.blokGroup.replace('-S', '').trim().toUpperCase();
+    const cleanNum = normalizeHouseNumber(payment.nomorRumah).toUpperCase();
+    const rtKey = `${payment.rt}__${cleanGroup}__${cleanNum}`;
+    const bKey = `${cleanGroup}__${cleanNum}`;
+    if (isDeletedSlotPayment(payment)) {
+      deletedRtKeys.add(rtKey);
+      deletedBlokKeys.add(bKey);
+    } else {
+      activeRtKeys.add(rtKey);
+      activeBlokKeys.add(bKey);
+    }
+  }
+
+  return ALL_MABU_PARK_SLOTS.filter((slot) => {
+    const isSingleSlot = SLOT_COUNT_BY_BLOK_KEY.get(slot.blokKey) === 1;
+    const hasActive =
+      activeRtKeys.has(slot.key) || (isSingleSlot && activeBlokKeys.has(slot.blokKey));
+    if (hasActive) return false;
+    return (
+      deletedRtKeys.has(slot.key) || (isSingleSlot && deletedBlokKeys.has(slot.blokKey))
+    );
+  });
 }
 
 export function slugifyProgramId(label: string): string {
