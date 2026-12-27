@@ -24,6 +24,7 @@ export const IURAN_PRESETS = [50000, 100000, 125000, 150000] as const;
 
 export const KETERANGAN_OPTIONS = [
   'TF QRIS',
+  'TF QRIS Mushola',
   'TF Bank',
   'Tunai',
   'TF Dana/D.Digital',

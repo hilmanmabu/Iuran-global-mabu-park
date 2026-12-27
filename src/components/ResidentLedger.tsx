@@ -9,7 +9,6 @@ import {
   MessageCircle,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Table2,
   Trash2,
@@ -79,7 +78,6 @@ interface ResidentLedgerProps {
   canEdit: boolean;
   canDelete: boolean;
   duplicateBlokKeys: Set<string>;
-  deletedSlotCount: number;
   onOpenBlockAudit: () => void;
   onAddPayment: () => void;
   onEditPayment: (payment: ResidentPayment) => void;
@@ -379,6 +377,7 @@ function useInlineRowEditor(
 }
 
 interface InlineEditableRowProps {
+  rowNumber: number;
   warga: ResidentPayment;
   isSelected: boolean;
   isDuplicate: boolean;
@@ -393,10 +392,12 @@ interface InlineEditableRowProps {
 
 /* Fast zero-hook read-only row for public visitors (renders 400+ block rows instantaneously) */
 const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
+  rowNumber,
   warga,
   isSelected,
   onSelectPayment,
 }: {
+  rowNumber: number;
   warga: ResidentPayment;
   isSelected: boolean;
   onSelectPayment: (payment: ResidentPayment) => void;
@@ -427,6 +428,9 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
         isSelected ? 'bg-[#EEF6F0]' : 'hover:bg-[#F7FAF8]'
       }`}
     >
+      <td className="py-2 pl-3 pr-1.5 md:pl-4 md:pr-2 text-center font-mono tabular-nums text-[#5A6B60] align-top md:align-middle">
+        {rowNumber}
+      </td>
       <td
         className={`py-2 pl-2 pr-1.5 md:pl-4 md:pr-2 align-top md:align-middle break-words border-r border-[#E9DCC0] transition-colors ${
           isSelected ? 'bg-[#F3E7C6]' : 'bg-[#FBF5E4] group-hover:bg-[#F5EBD0]'
@@ -439,7 +443,7 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
       <td className="py-2 px-1 md:px-2 font-medium text-[#111A15] align-top md:align-middle break-words">
         {hasRealNama ? <span className="block leading-snug md:px-1">{warga.nama}</span> : null}
       </td>
-      <td className="py-2 px-1 md:px-2 text-right align-top md:align-middle">
+      <td className="py-2 px-1 md:px-2 text-left align-top md:align-middle">
         {isBarangOnly ? (
           <span className="text-[#87968C] md:px-1">—</span>
         ) : (
@@ -472,6 +476,7 @@ const ReadOnlyLedgerRow = memo(function ReadOnlyLedgerRow({
 
 /* Responsive 5-Column Inline-Editable Row for Ketua RT & Bendahara */
 const InlineEditableRow = memo(function InlineEditableRow({
+  rowNumber,
   warga,
   isSelected,
   isDuplicate,
@@ -502,6 +507,11 @@ const InlineEditableRow = memo(function InlineEditableRow({
         isSelected ? 'bg-[#EEF6F0]' : 'hover:bg-[#F7FAF8]'
       } ${ed.saving ? 'opacity-65' : ''}`}
     >
+      {/* Kolom Nomor */}
+      <td className="py-2 pl-3 pr-1.5 md:pl-4 md:pr-2 text-center font-mono tabular-nums text-[#5A6B60] align-middle">
+        {rowNumber}
+      </td>
+
       {/* Kolom Blok */}
       <td
         className={`py-2 pl-3 pr-2 align-middle border-r border-[#E9DCC0] transition-colors ${
@@ -580,7 +590,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
 
       {/* Kolom Iuran */}
       <td
-        className="py-2 px-1 md:px-2 text-right align-top md:align-middle"
+        className="py-2 px-1 md:px-2 text-left align-top md:align-middle"
         onClick={(e) => e.stopPropagation()}
       >
         {iuranManual ? (
@@ -606,7 +616,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
                 ed.setIuranDraft(String(warga.totalIuran));
               })
             }
-            className="w-full min-w-0 h-8 px-2 text-sm text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
+            className="w-full min-w-0 h-8 px-2 text-sm text-left font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
           />
         ) : (
           <button
@@ -632,7 +642,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
                 },
               });
             }}
-            className={`w-full min-w-0 h-8 px-2 text-sm text-right font-mono font-semibold tabular-nums rounded-lg border transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
+            className={`w-full min-w-0 h-8 px-2 text-sm text-left font-mono font-semibold tabular-nums rounded-lg border transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534] ${
               warga.totalIuran === 0 && !ed.isBarangOnly
                 ? 'bg-transparent border-dashed border-[#D7E0DA] hover:border-[#9EB3A5] text-[#B91C1C]/75'
                 : ed.isBarangOnly
@@ -773,6 +783,7 @@ const InlineEditableRow = memo(function InlineEditableRow({
 
 /* Spacious Unclipped Mobile Inline-Editable Row for Admin & Bendahara */
 const MobileEditableRow = memo(function MobileEditableRow({
+  rowNumber,
   warga,
   isSelected,
   isDuplicate,
@@ -800,12 +811,15 @@ const MobileEditableRow = memo(function MobileEditableRow({
             : 'bg-white'
       } ${ed.saving ? 'opacity-65' : ''}`}
     >
-      {/* Baris 1: Blok penuh + RT + badge Ganda + tombol Edit & Hapus */}
+      {/* Baris 1: Nomor + Blok penuh + RT + badge Ganda + tombol Edit & Hapus */}
       <div
         className="flex items-center justify-between gap-2"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className="text-[11px] font-mono font-semibold tabular-nums text-[#5A6B60] min-w-[20px] shrink-0">
+            {rowNumber}.
+          </span>
           <input
             type="text"
             maxLength={20}
@@ -1133,6 +1147,9 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
   return (
     <>
       <tr className="bg-[#F6FAF7]/90 border-t border-[#DCE6DF]">
+        <td className="py-2 pl-3 pr-1.5 md:py-2.5 md:pl-4 md:pr-2 text-center font-mono text-xs text-[#8E9E93]">
+          +
+        </td>
         <td className="py-2 pl-2 pr-1.5 md:py-2.5 md:pl-4 md:pr-2 bg-[#FBF5E4]/85 border-r border-[#E9DCC0]">
           <input
             type="text"
@@ -1183,7 +1200,7 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
                 }
               }}
               placeholder="Rp"
-              className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono tabular-nums bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
+              className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-left font-mono tabular-nums bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
             />
           ) : (
             <button
@@ -1206,7 +1223,7 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
                   },
                 });
               }}
-              className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-right font-mono tabular-nums bg-white border border-[#CED8D0] hover:border-[#166534] rounded-md md:rounded-lg truncate transition-colors ${
+              className={`w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-left font-mono tabular-nums bg-white border border-[#CED8D0] hover:border-[#166534] rounded-md md:rounded-lg truncate transition-colors ${
                 parsedQuickIuran > 0 ? 'font-semibold text-[#111A15]' : 'text-[#9AA9A0]'
               }`}
             >
@@ -1292,7 +1309,7 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
       </tr>
       {errorHint && (
         <tr className="bg-[#FDF2F2]">
-          <td colSpan={6} className="px-3 md:px-4 py-1.5 text-xs font-medium text-[#B91C1C]">
+          <td colSpan={7} className="px-3 md:px-4 py-1.5 text-xs font-medium text-[#B91C1C]">
             {errorHint}
           </td>
         </tr>
@@ -1522,7 +1539,6 @@ export function ResidentLedger({
   canEdit,
   canDelete,
   duplicateBlokKeys,
-  deletedSlotCount,
   onOpenBlockAudit,
   onAddPayment,
   onEditPayment,
@@ -1768,38 +1784,19 @@ export function ResidentLedger({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
                 >
                   <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Share Rekap WA ({totalPartisipasiIuran})</span>
+                  <span className="sm:hidden">Kirim ke WA</span>
+                  <span className="hidden sm:inline">Share Rekap WA ({totalPartisipasiIuran})</span>
                 </a>
               )}
 
-              {canDelete && (
+              {canDelete && duplicateBlokKeys.size > 0 && (
                 <button
                   type="button"
                   onClick={onOpenBlockAudit}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                    duplicateBlokKeys.size > 0
-                      ? 'bg-[#FEF3C7] border-[#E8D090] text-[#926B20] hover:bg-[#FDE68A]'
-                      : deletedSlotCount > 0
-                        ? 'bg-[#EFF6F1] border-[#C6DACA] text-[#166534] hover:bg-[#E1EFE5]'
-                        : 'bg-white border-[#D4DDD6] text-[#394A40] hover:bg-[#F3F6F4]'
-                  }`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 bg-[#FEF3C7] border-[#E8D090] text-[#926B20] hover:bg-[#FDE68A]"
                 >
-                  {duplicateBlokKeys.size > 0 ? (
-                    <>
-                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Blok Ganda ({duplicateBlokKeys.size})</span>
-                    </>
-                  ) : deletedSlotCount > 0 ? (
-                    <>
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Blok Terhapus ({deletedSlotCount})</span>
-                    </>
-                  ) : (
-                    <>
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Kelola Blok</span>
-                    </>
-                  )}
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Blok Ganda ({duplicateBlokKeys.size})</span>
                 </button>
               )}
 
@@ -1856,9 +1853,10 @@ export function ResidentLedger({
             {/* Mobile Editable Cards View (Zero Clipping for Admin / Bendahara) */}
             {canEdit && (
               <div className="md:hidden divide-y divide-[#E6ECE7]">
-                {rows.map((warga) => (
+                {rows.map((warga, index) => (
                   <MobileEditableRow
                     key={warga.id}
+                    rowNumber={index + 1}
                     warga={warga}
                     isSelected={selectedPaymentId === warga.id}
                     isDuplicate={duplicateBlokKeys.has(getNormalizedBlokKey(warga))}
@@ -1902,7 +1900,7 @@ export function ResidentLedger({
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] whitespace-nowrap"
                     >
                       <MessageCircle className="w-3 h-3" aria-hidden="true" />
-                      <span>Share Rekap WA</span>
+                      <span>Kirim ke WA</span>
                     </a>
                   )}
                 </div>
@@ -1920,8 +1918,16 @@ export function ResidentLedger({
                   <tr className="border-b border-[#E8EEEA] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
                     <th
                       scope="col"
+                      className={`py-3 pl-3 pr-1.5 md:py-3.5 md:pl-4 md:pr-2 text-center font-semibold text-[#5A6B60] ${
+                        canEdit ? 'w-[5%]' : 'w-[6%]'
+                      }`}
+                    >
+                      No
+                    </th>
+                    <th
+                      scope="col"
                       className={`py-3 pl-4 pr-2 md:py-3.5 md:pl-5 bg-[#F4E9CC] text-[#6B4A10] border-r border-[#E4D5B1] ${
-                        canEdit ? 'w-[14%]' : 'w-[16%] md:w-[13%]'
+                        canEdit ? 'w-[12%]' : 'w-[13%]'
                       }`}
                     >
                       <button
@@ -1940,7 +1946,7 @@ export function ResidentLedger({
                     <th
                       scope="col"
                       className={`py-3 px-2 md:py-3.5 md:px-3 ${
-                        canEdit ? 'w-[20%]' : 'w-[22%] md:w-[23%]'
+                        canEdit ? 'w-[17%]' : 'w-[19%]'
                       }`}
                     >
                       <button
@@ -1960,15 +1966,15 @@ export function ResidentLedger({
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 px-2 md:py-3.5 md:px-3 text-right ${
-                        canEdit ? 'w-[19%]' : 'w-[22%] md:w-[19%]'
+                      className={`py-3 px-2 md:py-3.5 md:px-3 text-left ${
+                        canEdit ? 'w-[15%]' : 'w-[16%]'
                       }`}
                     >
-                      <div className="inline-flex items-center justify-end gap-1 ml-auto">
+                      <div className="inline-flex items-center justify-start gap-1">
                         <button
                           type="button"
                           onClick={() => onSortChange('totalIuran')}
-                          className={`inline-flex items-center justify-end gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
+                          className={`inline-flex items-center justify-start gap-1 hover:text-[#111A15] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded ${
                             sortField === 'totalIuran' ? 'text-[#166534]' : ''
                           }`}
                         >
@@ -1998,7 +2004,7 @@ export function ResidentLedger({
                     <th
                       scope="col"
                       className={`py-3 px-2 md:py-3.5 md:px-3 ${
-                        canEdit ? 'w-[18%]' : 'w-[20%] md:w-[22%]'
+                        canEdit ? 'w-[17%]' : 'w-[20%]'
                       }`}
                     >
                       <button
@@ -2020,7 +2026,7 @@ export function ResidentLedger({
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 pl-2 ${canEdit ? 'pr-3 w-[19%]' : 'pr-4 md:pr-5 w-[20%] md:w-[23%]'} md:py-3.5 md:pl-3`}
+                      className={`py-3 pl-2 ${canEdit ? 'pr-3 w-[24%]' : 'pr-4 md:pr-5 w-[26%]'} md:py-3.5 md:pl-3`}
                     >
                       <button
                         type="button"
@@ -2050,10 +2056,11 @@ export function ResidentLedger({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2EF] text-xs md:text-sm">
-                  {rows.map((warga) =>
+                  {rows.map((warga, index) =>
                     canEdit ? (
                       <InlineEditableRow
                         key={warga.id}
+                        rowNumber={index + 1}
                         warga={warga}
                         isSelected={selectedPaymentId === warga.id}
                         isDuplicate={duplicateBlokKeys.has(getNormalizedBlokKey(warga))}
@@ -2068,6 +2075,7 @@ export function ResidentLedger({
                     ) : (
                       <ReadOnlyLedgerRow
                         key={warga.id}
+                        rowNumber={index + 1}
                         warga={warga}
                         isSelected={selectedPaymentId === warga.id}
                         onSelectPayment={onSelectPayment}
@@ -2084,14 +2092,14 @@ export function ResidentLedger({
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
-                    <td colSpan={2} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5 tabular-nums">
+                    <td colSpan={3} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5 tabular-nums">
                       Total: {rows.length} rumah
                       <span className="hidden md:inline">
                         {' '}
                         (target {formatRupiah(subtotalTarget)})
                       </span>
                     </td>
-                    <td className="py-3 px-2 md:py-3.5 md:px-3 text-right font-mono text-xs md:text-sm font-semibold tabular-nums text-[#111A15] whitespace-nowrap">
+                    <td className="py-3 px-2 md:py-3.5 md:px-3 text-left font-mono text-xs md:text-sm font-semibold tabular-nums text-[#111A15] whitespace-nowrap">
                       {formatRupiah(subtotalIuran)}
                     </td>
                     <td className="py-3 px-2 md:py-3.5 md:px-3 font-medium text-[#166534] tabular-nums whitespace-nowrap">
@@ -2234,7 +2242,7 @@ export function ResidentLedger({
       {/* Shared Click-to-Select Floating Picker for Iuran & Keterangan */}
       {quickPicker && (() => {
         const popoverWidth = 216;
-        const estimatedHeight = quickPicker.kind === 'iuran' ? 256 : 254;
+        const estimatedHeight = quickPicker.kind === 'iuran' ? 256 : 296;
         const left = Math.max(
           12,
           Math.min(quickPicker.anchorRect.left, window.innerWidth - popoverWidth - 12),

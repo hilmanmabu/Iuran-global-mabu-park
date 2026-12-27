@@ -473,7 +473,6 @@ export default function App() {
               canEdit={isOfficer}
               canDelete={isAdmin}
               duplicateBlokKeys={duplicateBlokKeys}
-              deletedSlotCount={deletedDefaultSlots.length}
               onOpenBlockAudit={() => setBlockAuditModalOpen(true)}
               onAddPayment={() => {
                 setEditingPayment(null);
