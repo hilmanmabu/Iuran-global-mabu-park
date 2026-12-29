@@ -29,6 +29,8 @@ import {
 import { SummaryStrip } from './components/SummaryStrip';
 import {
   MABU_PARK_LOGO,
+  MABU_PARK_MUSHOLA_PREVIEW,
+  MABU_PARK_QRIS_MUKHOLIS,
   ResidentPayment,
   RtZone,
   StatusFilter,
@@ -586,6 +588,67 @@ export default function App() {
               onSelectRt={setRtFilter}
               onSelectStatus={setStatusFilter}
             />
+
+            {/* QRIS M. Mukholis */}
+            <section
+              aria-labelledby="qris-mukholis-heading"
+              className="mabu-surface rounded-2xl overflow-hidden w-full min-w-0 p-5 sm:p-7"
+            >
+              <div className="max-w-md mx-auto text-center space-y-4">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-[#166534]">Pembayaran QRIS</p>
+                  <h2
+                    id="qris-mukholis-heading"
+                    className="text-lg sm:text-xl font-bold tracking-tight text-[#111A15]"
+                  >
+                    M. Mukholis
+                  </h2>
+                  <p className="text-xs font-mono text-[#5A6B60]">NMID: ID1025451528075</p>
+                </div>
+                <div className="rounded-xl border border-[#DCE5DE] bg-white p-2 sm:p-3 overflow-hidden">
+                  <img
+                    src={MABU_PARK_QRIS_MUKHOLIS}
+                    alt="QRIS M. Mukholis - Perumahan Mabu Park"
+                    className="w-full h-auto max-h-[540px] object-contain mx-auto rounded-lg"
+                  />
+                </div>
+                <a
+                  href={MABU_PARK_QRIS_MUKHOLIS}
+                  download="QRIS_M_Mukholis_Mabu_Park.jpeg"
+                  className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-[#166534] bg-[#EFF8F2] border border-[#BFE0C9] hover:bg-[#DCF1E3] rounded-xl transition-colors"
+                >
+                  Unduh Gambar QRIS
+                </a>
+              </div>
+            </section>
+
+            {/* Contoh Hasil Bangunan Mushola Al-Ikhlas */}
+            <section
+              aria-labelledby="contoh-bangunan-heading"
+              className="mabu-surface rounded-2xl overflow-hidden w-full min-w-0 p-5 sm:p-7 space-y-4"
+            >
+              <div className="text-center space-y-1">
+                <p className="text-xs font-semibold text-[#6B4A10]">Gambaran Rencana</p>
+                <h2
+                  id="contoh-bangunan-heading"
+                  className="text-lg sm:text-xl font-bold tracking-tight text-[#111A15]"
+                >
+                  {renderUnbrokenText('Contoh Hasil Bangunan Mushola Al-Ikhlas')}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#5A6B60] max-w-2xl mx-auto">
+                  {renderUnbrokenText(
+                    'Ilustrasi rencana perluasan lantai keramik dan pembangunan kanopi Mushola Al-Ikhlas, Perumahan Mabu Park.',
+                  )}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#DCE5DE] bg-[#F4F7F5] overflow-hidden">
+                <img
+                  src={MABU_PARK_MUSHOLA_PREVIEW}
+                  alt="Contoh rencana hasil bangunan perluasan dan kanopi Mushola Al-Ikhlas Perumahan Mabu Park"
+                  className="w-full h-auto object-cover"
+                />
+              </div>
+            </section>
 
             {/* 4. Keempat: Denah & Direktori Blok Mabu Park */}
             <BlockMap

@@ -2176,7 +2176,6 @@ export function ResidentLedger({
                   />
                 )}
                 <div className="px-3.5 py-3 bg-[#F8FAF8] border-t border-[#DFE6E1] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#4D5E53] tabular-nums">
-                  <span>Total: {rows.length} rumah</span>
                   <span className="font-mono font-bold text-[#111A15] whitespace-nowrap">
                     {formatRupiah(subtotalIuran)}
                   </span>
@@ -2396,13 +2395,7 @@ export function ResidentLedger({
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
-                    <td colSpan={3} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5 tabular-nums">
-                      Total: {rows.length} rumah
-                      <span className="hidden md:inline">
-                        {' '}
-                        (target {formatRupiah(subtotalTarget)})
-                      </span>
-                    </td>
+                    <td colSpan={3} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5" />
                     <td className="py-3 px-2 md:py-3.5 md:px-3 text-left font-mono text-xs md:text-sm font-semibold tabular-nums text-[#111A15] whitespace-nowrap">
                       {formatRupiah(subtotalIuran)}
                     </td>

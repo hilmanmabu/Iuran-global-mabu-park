@@ -31,6 +31,9 @@ export const KETERANGAN_OPTIONS = [
 export const MABU_PARK_LOGO = '/assets/aistudio/image_aa01bd5b.png';
 export const MABU_PARK_DENAH = '/assets/aistudio/denah_8e2e0fe1.png';
 export const MABU_PARK_QRIS = '/assets/aistudio/image_8940fd2e.png';
+export const MABU_PARK_QRIS_MUKHOLIS =
+  '/assets/aistudio/WhatsApp_Image_2026-12-26_at_17.52.22_da4175ef.jpeg';
+export const MABU_PARK_MUSHOLA_PREVIEW = '/assets/aistudio/image_018421e6.png';
 export const MABU_PARK_PROPOSAL_PDF =
   '/assets/aistudio/Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park_e4c11b2a.pdf';
 export const MABU_PARK_PROPOSAL_SHORT_PATH = '/proposalperluasanmusholla';

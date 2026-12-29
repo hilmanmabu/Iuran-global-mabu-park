@@ -15,12 +15,11 @@ import {
 } from 'lucide-react';
 import {
   MABU_PARK_LOGO,
-  MABU_PARK_QRIS,
+  MABU_PARK_QRIS_MUKHOLIS,
   PaymentMethodRecord,
   PaymentMethodType,
 } from '../data/wargaData';
 import { PaymentMethodInput } from '../hooks/useMabuParkData';
-import { renderUnbrokenText } from '../utils/formatText';
 
 interface PaymentMethodsModalProps {
   open: boolean;
@@ -226,9 +225,9 @@ export function PaymentMethodsModal({
             </div>
           )}
 
-          {/* 1. QRIS Resmi Mushola Al-Ikhlas Perum Mabu Park */}
+          {/* 1. QRIS M. Mukholis */}
           <section
-            aria-label="QRIS Mushola Al-Ikhlas Perum Mabu Park"
+            aria-label="QRIS M. Mukholis"
             className="rounded-xl border border-[#CBE0D2] bg-[#F7FBF8] overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-[#E1ECE4] flex flex-wrap items-center justify-between gap-2">
@@ -236,10 +235,10 @@ export function PaymentMethodsModal({
                 <QrCode className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
                   <h3 className="text-xs sm:text-sm font-bold text-[#111A15]">
-                    {renderUnbrokenText('QRIS Mushola Al-Ikhlas')}
+                    QRIS M. Mukholis
                   </h3>
                   <p className="text-[11px] text-[#5A6B60]">
-                    Scan dari semua aplikasi bank &amp; dompet digital
+                    NMID: ID1025451528075 &middot; Scan dari semua aplikasi bank &amp; dompet digital
                   </p>
                 </div>
               </div>
@@ -253,8 +252,8 @@ export function PaymentMethodsModal({
                   <span>Perbesar</span>
                 </button>
                 <a
-                  href={MABU_PARK_QRIS}
-                  download="QRIS-Mushola-Al-Ikhlas-Mabu-Park.png"
+                  href={MABU_PARK_QRIS_MUKHOLIS}
+                  download="QRIS_M_Mukholis_Mabu_Park.jpeg"
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -270,12 +269,12 @@ export function PaymentMethodsModal({
                 className="group relative w-full max-w-[260px] rounded-xl overflow-hidden border border-[#DFE6E1] shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
               >
                 <img
-                  src={MABU_PARK_QRIS}
-                  alt="QRIS Mushola Al-Ikhlas Perumahan Mabu Park"
+                  src={MABU_PARK_QRIS_MUKHOLIS}
+                  alt="QRIS M. Mukholis - Perumahan Mabu Park"
                   referrerPolicy="no-referrer"
                   className="w-full h-auto block object-contain group-hover:scale-[1.01] transition-transform duration-200"
                 />
-                <span className="sr-only">Klik untuk memperbesar QRIS Mushola Al-Ikhlas</span>
+                <span className="sr-only">Klik untuk memperbesar QRIS M. Mukholis</span>
               </button>
             </div>
           </section>
@@ -466,7 +465,7 @@ export function PaymentMethodsModal({
                 <p className="text-[11px] text-[#68796E]">
                   {canManage
                     ? 'Ketua RT dapat menambahkan rekening bank atau dompet digital lain lewat tombol di atas.'
-                    : 'Warga dapat membayar melalui QRIS Mushola Al-Ikhlas di atas atau tunai ke Bendahara.'}
+                    : 'Warga dapat membayar melalui QRIS M. Mukholis di atas atau tunai ke Bendahara.'}
                 </p>
               </div>
             ) : (
@@ -610,12 +609,12 @@ export function PaymentMethodsModal({
           >
             <div className="px-4 py-3 border-b border-[#E6ECE7] flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#111A15]">
-                QRIS Mushola Al-Ikhlas Perum Mabu Park
+                QRIS M. Mukholis
               </span>
               <div className="flex items-center gap-1.5">
                 <a
-                  href={MABU_PARK_QRIS}
-                  download="QRIS-Mushola-Al-Ikhlas-Mabu-Park.png"
+                  href={MABU_PARK_QRIS_MUKHOLIS}
+                  download="QRIS_M_Mukholis_Mabu_Park.jpeg"
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-lg"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -633,8 +632,8 @@ export function PaymentMethodsModal({
             </div>
             <div className="p-3 bg-[#F6F8F6] flex justify-center">
               <img
-                src={MABU_PARK_QRIS}
-                alt="QRIS Mushola Al-Ikhlas Perumahan Mabu Park ukuran penuh"
+                src={MABU_PARK_QRIS_MUKHOLIS}
+                alt="QRIS M. Mukholis Perumahan Mabu Park ukuran penuh"
                 referrerPolicy="no-referrer"
                 className="max-h-[78vh] w-auto object-contain rounded-lg"
               />

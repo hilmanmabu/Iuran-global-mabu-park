@@ -46,6 +46,8 @@ export function SummaryStrip({
   let countQrisMushola = 0;
   let totalMukholis = 0;
   let countMukholis = 0;
+  let totalTunai = 0;
+  let countTunai = 0;
 
   for (const w of payments) {
     if (w.totalIuran <= 0) continue;
@@ -58,6 +60,9 @@ export function SummaryStrip({
     } else if (hasQris || note.includes('mukholis')) {
       totalMukholis += w.totalIuran;
       countMukholis += 1;
+    } else if (note.includes('tunai') || note.includes('cash')) {
+      totalTunai += w.totalIuran;
+      countTunai += 1;
     }
   }
 
@@ -281,9 +286,9 @@ export function SummaryStrip({
           </div>
         </div>
 
-        {/* Rincian Total Transfer QRIS */}
-        <div className="border-t border-[#E8EEEA] bg-[#F8FAF8]/80 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#E8EEEA]">
-          <div className="px-5 py-4 sm:px-7 flex items-center justify-between gap-4">
+        {/* Rincian Total Transfer QRIS & Tunai */}
+        <div className="border-t border-[#E8EEEA] bg-[#F8FAF8]/80 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E8EEEA]">
+          <div className="px-5 py-4 sm:px-6 flex items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[#166534]">TF QRIS Mushola</p>
               <p className="text-[11px] text-[#5A6B60] tabular-nums">
@@ -295,7 +300,7 @@ export function SummaryStrip({
             </p>
           </div>
 
-          <div className="px-5 py-4 sm:px-7 flex items-center justify-between gap-4">
+          <div className="px-5 py-4 sm:px-6 flex items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[#4D5E53]">M.Mukholis</p>
               <p className="text-[11px] text-[#5A6B60] tabular-nums">
@@ -304,6 +309,18 @@ export function SummaryStrip({
             </div>
             <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111A15] whitespace-nowrap">
               {formatRupiah(totalMukholis)}
+            </p>
+          </div>
+
+          <div className="px-5 py-4 sm:px-6 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#8A5A10]">Tunai</p>
+              <p className="text-[11px] text-[#5A6B60] tabular-nums">
+                {countTunai} warga tunai
+              </p>
+            </div>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111A15] whitespace-nowrap">
+              {formatRupiah(totalTunai)}
             </p>
           </div>
         </div>
