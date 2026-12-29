@@ -627,7 +627,7 @@ export function buildWhatsappIuranSummaryMessage(
     }`,
     `Total uang terkumpul: *${formatWhatsappNominal(totalTerkumpul)}*`,
     '',
-    `Cek transparansi & info pembayaran lengkap:`,
+    `Cek transparansi, info pembayaran/Belanja lengkap atau sudah transfer tapi belum ada pada catatan yang dikirim pengurus di grup, bisa akses link berikut:`,
     `https://iuranmabu.site`,
     '',
     `Proposal Perluasan & Kanopi Mushola Al-Ikhlas (PDF):`,

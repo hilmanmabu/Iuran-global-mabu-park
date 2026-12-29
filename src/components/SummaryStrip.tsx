@@ -42,6 +42,25 @@ export function SummaryStrip({
   const persenPartisipasi =
     totalRumah > 0 ? Math.round((wargaAktifPartisipasi / totalRumah) * 100) : 0;
 
+  let totalQrisMushola = 0;
+  let countQrisMushola = 0;
+  let totalMukholis = 0;
+  let countMukholis = 0;
+
+  for (const w of payments) {
+    if (w.totalIuran <= 0) continue;
+    const note = [w.catatan || '', ...(w.partisipasi || [])].join(' ').toLowerCase();
+    const hasQris = note.includes('qris');
+    const isMushola = note.includes('mushola') || note.includes('musholla');
+    if (hasQris && isMushola) {
+      totalQrisMushola += w.totalIuran;
+      countQrisMushola += 1;
+    } else if (hasQris || note.includes('mukholis')) {
+      totalMukholis += w.totalIuran;
+      countMukholis += 1;
+    }
+  }
+
   const rtStats = (
     [
       { rt: 'RT.09' as RtZone, wilayah: 'Utara · Blok A1–D, F–J' },
@@ -259,6 +278,33 @@ export function SummaryStrip({
                 <span className="text-[11px] text-[#78897E]">Klik status untuk menyaring daftar</span>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Rincian Total Transfer QRIS */}
+        <div className="border-t border-[#E8EEEA] bg-[#F8FAF8]/80 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#E8EEEA]">
+          <div className="px-5 py-4 sm:px-7 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#166534]">TF QRIS Mushola</p>
+              <p className="text-[11px] text-[#5A6B60] tabular-nums">
+                {countQrisMushola} warga transfer
+              </p>
+            </div>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111A15] whitespace-nowrap">
+              {formatRupiah(totalQrisMushola)}
+            </p>
+          </div>
+
+          <div className="px-5 py-4 sm:px-7 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#4D5E53]">M.Mukholis</p>
+              <p className="text-[11px] text-[#5A6B60] tabular-nums">
+                {countMukholis} warga transfer
+              </p>
+            </div>
+            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111A15] whitespace-nowrap">
+              {formatRupiah(totalMukholis)}
+            </p>
           </div>
         </div>
       </div>
