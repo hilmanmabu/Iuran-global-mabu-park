@@ -23,11 +23,9 @@ export function makeDeletedSlotDocId(rt: RtZone, blokGroup: string, nomorRumah: 
 export const IURAN_PRESETS = [50000, 100000, 125000, 150000] as const;
 
 export const KETERANGAN_OPTIONS = [
-  'TF QRIS',
   'TF QRIS Mushola',
-  'TF Bank',
+  'TF QRIS M.Mukholis',
   'Tunai',
-  'TF Dana/D.Digital',
 ] as const;
 
 export const MABU_PARK_LOGO = '/assets/aistudio/image_aa01bd5b.png';

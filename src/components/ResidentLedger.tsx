@@ -2546,7 +2546,7 @@ export function ResidentLedger({
       {/* Shared Click-to-Select Floating Picker for Iuran & Keterangan */}
       {quickPicker && (() => {
         const popoverWidth = 216;
-        const estimatedHeight = quickPicker.kind === 'iuran' ? 256 : 296;
+        const estimatedHeight = quickPicker.kind === 'iuran' ? 256 : 220;
         const left = Math.max(
           12,
           Math.min(quickPicker.anchorRect.left, window.innerWidth - popoverWidth - 12),
