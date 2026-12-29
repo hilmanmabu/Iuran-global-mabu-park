@@ -35,15 +35,16 @@ export const MABU_PARK_DENAH = '/assets/aistudio/denah_8e2e0fe1.png';
 export const MABU_PARK_QRIS = '/assets/aistudio/image_8940fd2e.png';
 export const MABU_PARK_PROPOSAL_PDF =
   '/assets/aistudio/Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park_e4c11b2a.pdf';
+export const MABU_PARK_PROPOSAL_SHORT_PATH = '/proposalperluasanmusholla';
 
 export function getProposalPdfUrl(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     const { origin, hostname } = window.location;
     if (hostname && !hostname.includes('localhost') && !hostname.endsWith('.run.app')) {
-      return `${origin}${MABU_PARK_PROPOSAL_PDF}`;
+      return `${origin}${MABU_PARK_PROPOSAL_SHORT_PATH}`;
     }
   }
-  return `https://iuranmabu.site${MABU_PARK_PROPOSAL_PDF}`;
+  return `https://iuranmabu.site${MABU_PARK_PROPOSAL_SHORT_PATH}`;
 }
 
 export const STATUS_LABELS: Record<StatusBayar, string> = {

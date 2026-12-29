@@ -8,15 +8,28 @@
           "value": "same-origin-allow-popups"
         }
       ]
+    },
+    {
+      "source": "/proposalperluasanmusholla",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "inline; filename=\"Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf\""
+        }
+      ]
     }
   ],
   "rewrites": [
+    {
+      "source": "/proposalperluasanmusholla",
+      "destination": "/assets/aistudio/Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park_e4c11b2a.pdf"
+    },
     {
       "source": "/__/auth/(.*)",
       "destination": "https://halogen-terminal-hpjks.firebaseapp.com/__/auth/$1"
     },
     {
-      "source": "/((?!assets/|__/auth/|favicon\\.ico).*)",
+      "source": "/((?!assets/|__/auth/|proposalperluasanmusholla$|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]
