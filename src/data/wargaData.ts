@@ -596,9 +596,10 @@ export function buildWhatsappIuranSummaryMessage(
   ).length;
   const totalTerkumpul = paidMoney.reduce((sum, w) => sum + w.totalIuran, 0);
 
-  const itemLines = paidMoney.map(
-    (w) => `${formatWhatsappBlockLabel(w)} ${formatWhatsappNominal(w.totalIuran)}`,
-  );
+  const itemLines = paidMoney.map((w, index) => {
+    const namaPart = isPlaceholderNama(w.nama) ? '' : ` (${w.nama.trim()})`;
+    return `${index + 1}. ${formatWhatsappBlockLabel(w)}${namaPart} ${formatWhatsappNominal(w.totalIuran)}`;
+  });
 
   const programName = program.nama.trim() || 'Iuran Perluasan Musholla Al-Ikhlas Mabu Park';
 

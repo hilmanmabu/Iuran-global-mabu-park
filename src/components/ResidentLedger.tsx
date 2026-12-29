@@ -1,4 +1,12 @@
-import { KeyboardEvent, memo, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  KeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -7,6 +15,7 @@ import {
   Check,
   LayoutGrid,
   MessageCircle,
+  MoveHorizontal,
   Pencil,
   Plus,
   Search,
@@ -47,6 +56,164 @@ interface QuickPickerRequest {
 export type SortField = 'blok' | 'nama' | 'totalIuran' | 'sumbanganBarang' | 'partisipasi';
 export type SortDirection = 'asc' | 'desc';
 export type ViewMode = 'tabel' | 'kartu';
+
+type ColumnKey = 'no' | 'blok' | 'nama' | 'iuran' | 'barang' | 'keterangan' | 'aksi';
+type ColumnWidths = Record<ColumnKey, number>;
+
+const COL_WIDTHS_STORAGE_KEY = 'mabu_park_ledger_col_widths_v1';
+
+const COLUMN_BOUNDS: Record<ColumnKey, { min: number; max: number; default: number }> = {
+  no: { min: 42, max: 96, default: 52 },
+  blok: { min: 86, max: 240, default: 120 },
+  nama: { min: 92, max: 420, default: 175 },
+  iuran: { min: 108, max: 240, default: 148 },
+  barang: { min: 96, max: 360, default: 160 },
+  keterangan: { min: 108, max: 420, default: 210 },
+  aksi: { min: 76, max: 160, default: 92 },
+};
+
+const DEFAULT_COLUMN_WIDTHS: ColumnWidths = {
+  no: COLUMN_BOUNDS.no.default,
+  blok: COLUMN_BOUNDS.blok.default,
+  nama: COLUMN_BOUNDS.nama.default,
+  iuran: COLUMN_BOUNDS.iuran.default,
+  barang: COLUMN_BOUNDS.barang.default,
+  keterangan: COLUMN_BOUNDS.keterangan.default,
+  aksi: COLUMN_BOUNDS.aksi.default,
+};
+
+function clampColumnWidth(key: ColumnKey, value: number): number {
+  const { min, max } = COLUMN_BOUNDS[key];
+  return Math.round(Math.max(min, Math.min(max, value)));
+}
+
+function loadSavedColumnWidths(): ColumnWidths | null {
+  try {
+    const raw = window.localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Record<ColumnKey, unknown>>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const next: ColumnWidths = { ...DEFAULT_COLUMN_WIDTHS };
+    let validCount = 0;
+    (Object.keys(COLUMN_BOUNDS) as ColumnKey[]).forEach((key) => {
+      const val = parsed[key];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        next[key] = clampColumnWidth(key, val);
+        validCount += 1;
+      }
+    });
+    return validCount > 0 ? next : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveColumnWidths(widths: ColumnWidths): void {
+  try {
+    window.localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(widths));
+  } catch {
+    // Abaikan jika penyimpanan lokal penuh atau diblokir
+  }
+}
+
+let measureCanvasCtx: CanvasRenderingContext2D | null = null;
+function getMeasureCtx(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!measureCanvasCtx) {
+    const canvas = document.createElement('canvas');
+    measureCanvasCtx = canvas.getContext('2d');
+  }
+  return measureCanvasCtx;
+}
+
+function measureTextPx(text: string, font: string): number {
+  const ctx = getMeasureCtx();
+  if (!ctx) return text.length * 8;
+  ctx.font = font;
+  return ctx.measureText(text).width;
+}
+
+function measureColumnAutoWidth(
+  key: ColumnKey,
+  rows: ResidentPayment[],
+  subtotalIuran: number,
+  canEdit: boolean,
+): number {
+  const headerFont = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
+  const bodyFont = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
+  const monoFont = '600 14px "JetBrains Mono", ui-monospace, monospace';
+  const extraPad = canEdit ? 36 : 24;
+
+  let maxWidth = COLUMN_BOUNDS[key].min;
+
+  if (key === 'no') {
+    const headerW = measureTextPx('No', headerFont) + 28;
+    const longestNum = String(Math.max(1, rows.length));
+    const cellW = measureTextPx(longestNum, monoFont) + 28;
+    maxWidth = Math.max(headerW, cellW);
+  } else if (key === 'blok') {
+    maxWidth = measureTextPx('Blok', headerFont) + 52;
+    for (const w of rows) {
+      const textW = measureTextPx(formatDisplayBlok(w), monoFont) + extraPad + 16;
+      if (textW > maxWidth) maxWidth = textW;
+    }
+  } else if (key === 'nama') {
+    maxWidth = measureTextPx('Nama Warga', headerFont) + 46;
+    for (const w of rows) {
+      if (isPlaceholderNama(w.nama)) continue;
+      const textW = measureTextPx(w.nama, bodyFont) + extraPad;
+      if (textW > maxWidth) maxWidth = textW;
+    }
+  } else if (key === 'iuran') {
+    maxWidth = measureTextPx('Iuran', headerFont) + 74;
+    const footerW = measureTextPx(formatRupiah(subtotalIuran), monoFont) + 28;
+    if (footerW > maxWidth) maxWidth = footerW;
+    for (const w of rows) {
+      if (w.totalIuran <= 0) continue;
+      const textW = measureTextPx(formatRupiah(w.totalIuran), monoFont) + extraPad;
+      if (textW > maxWidth) maxWidth = textW;
+    }
+  } else if (key === 'barang') {
+    maxWidth = Math.max(
+      measureTextPx('Barang', headerFont) + 46,
+      canEdit ? measureTextPx('+ Barang', bodyFont) + 34 : 0,
+    );
+    for (const w of rows) {
+      const text = w.sumbanganBarang?.trim() || '';
+      if (!text) continue;
+      const textW = measureTextPx(text, bodyFont) + extraPad;
+      if (textW > maxWidth) maxWidth = textW;
+    }
+  } else if (key === 'keterangan') {
+    maxWidth = measureTextPx('Keterangan', headerFont) + 48;
+    for (const w of rows) {
+      const text = getKeteranganString(w);
+      if (!text) continue;
+      const textW = measureTextPx(text, bodyFont) + extraPad;
+      if (textW > maxWidth) maxWidth = textW;
+    }
+  } else if (key === 'aksi') {
+    maxWidth = canEdit ? 92 : 76;
+  }
+
+  return clampColumnWidth(key, Math.ceil(maxWidth));
+}
+
+function computeAutoFitWidths(
+  rows: ResidentPayment[],
+  subtotalIuran: number,
+  canEdit: boolean,
+): ColumnWidths {
+  return {
+    no: measureColumnAutoWidth('no', rows, subtotalIuran, canEdit),
+    blok: measureColumnAutoWidth('blok', rows, subtotalIuran, canEdit),
+    nama: measureColumnAutoWidth('nama', rows, subtotalIuran, canEdit),
+    iuran: measureColumnAutoWidth('iuran', rows, subtotalIuran, canEdit),
+    barang: measureColumnAutoWidth('barang', rows, subtotalIuran, canEdit),
+    keterangan: measureColumnAutoWidth('keterangan', rows, subtotalIuran, canEdit),
+    aksi: measureColumnAutoWidth('aksi', rows, subtotalIuran, canEdit),
+  };
+}
 
 interface ResidentLedgerProps {
   program: DuesProgram;
@@ -1563,6 +1730,112 @@ export function ResidentLedger({
     setQuickPicker(null);
   }, []);
 
+  const initialSavedWidths = useRef<ColumnWidths | null>(loadSavedColumnWidths());
+  const hasCustomWidthsRef = useRef<boolean>(initialSavedWidths.current !== null);
+  const autoFittedOnceRef = useRef<boolean>(false);
+  const [columnWidths, setColumnWidths] = useState<ColumnWidths>(
+    () => initialSavedWidths.current ?? DEFAULT_COLUMN_WIDTHS,
+  );
+  const [resizingCol, setResizingCol] = useState<ColumnKey | null>(null);
+
+  useEffect(() => {
+    if (hasCustomWidthsRef.current || autoFittedOnceRef.current || rows.length === 0) return;
+    autoFittedOnceRef.current = true;
+    setColumnWidths(computeAutoFitWidths(rows, subtotalIuran, canEdit));
+  }, [rows, subtotalIuran, canEdit]);
+
+  const handleAutoFitAll = useCallback(() => {
+    const fitted = computeAutoFitWidths(rows, subtotalIuran, canEdit);
+    hasCustomWidthsRef.current = true;
+    setColumnWidths(fitted);
+    saveColumnWidths(fitted);
+  }, [rows, subtotalIuran, canEdit]);
+
+  const handleAutoFitColumn = useCallback(
+    (key: ColumnKey) => {
+      const fittedWidth = measureColumnAutoWidth(key, rows, subtotalIuran, canEdit);
+      hasCustomWidthsRef.current = true;
+      setColumnWidths((prev) => {
+        const next = { ...prev, [key]: fittedWidth };
+        saveColumnWidths(next);
+        return next;
+      });
+    },
+    [rows, subtotalIuran, canEdit],
+  );
+
+  const handleStartColumnResize = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>, key: ColumnKey) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startWidth = columnWidths[key];
+      let latestWidth = startWidth;
+
+      setResizingCol(key);
+      hasCustomWidthsRef.current = true;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const handleMove = (moveEvent: PointerEvent) => {
+        const delta = moveEvent.clientX - startX;
+        latestWidth = clampColumnWidth(key, startWidth + delta);
+        setColumnWidths((prev) => (prev[key] === latestWidth ? prev : { ...prev, [key]: latestWidth }));
+      };
+
+      const handleUp = () => {
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerup', handleUp);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        setResizingCol(null);
+        setColumnWidths((prev) => {
+          const next = { ...prev, [key]: latestWidth };
+          saveColumnWidths(next);
+          return next;
+        });
+      };
+
+      window.addEventListener('pointermove', handleMove);
+      window.addEventListener('pointerup', handleUp);
+    },
+    [columnWidths],
+  );
+
+  const totalTableWidth =
+    columnWidths.no +
+    columnWidths.blok +
+    columnWidths.nama +
+    columnWidths.iuran +
+    columnWidths.barang +
+    columnWidths.keterangan +
+    (canEdit ? columnWidths.aksi : 0);
+
+  const renderResizeHandle = (key: ColumnKey, label: string) => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Ubah lebar kolom ${label} (klik ganda untuk sesuaikan otomatis)`}
+      title="Geser untuk ubah lebar • Klik ganda sesuaikan otomatis"
+      onPointerDown={(e) => handleStartColumnResize(e, key)}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleAutoFitColumn(key);
+      }}
+      onClick={(e) => e.stopPropagation()}
+      className="group/resizer absolute top-0 right-0 h-full w-2.5 -mr-1 cursor-col-resize select-none touch-none z-10 flex items-center justify-center"
+    >
+      <span
+        className={`block h-3/5 w-[2px] rounded-full transition-colors ${
+          resizingCol === key
+            ? 'bg-[#166534] h-full'
+            : 'bg-[#CBD6CE]/80 group-hover/resizer:bg-[#166534] group-hover/resizer:h-4/5'
+        }`}
+      />
+    </div>
+  );
+
   useEffect(() => {
     if (!quickPicker) return;
     const handleKey = (e: globalThis.KeyboardEvent) => {
@@ -1775,6 +2048,18 @@ export function ResidentLedger({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {viewMode === 'tabel' && rows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleAutoFitAll}
+                  title="Sesuaikan lebar semua kolom otomatis mengikuti teks"
+                  className={`${canEdit ? 'hidden md:inline-flex' : 'inline-flex'} items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#D4DDD6] bg-white text-[#394A40] hover:bg-[#F3F6F4] hover:border-[#9EB3A5] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]`}
+                >
+                  <MoveHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sesuaikan Lebar</span>
+                </button>
+              )}
+
               {hasAnyParticipation && (
                 <a
                   href={waSummaryUrl}
@@ -1907,28 +2192,33 @@ export function ResidentLedger({
               </div>
             )}
 
-            {/* Desktop Ledger Table (and Public Table) with Scroll Safety & Zero Clipping */}
+            {/* Desktop Ledger Table (and Public Table) with Excel-like Resizable Columns */}
             <div className={`${canEdit ? 'hidden md:block' : 'block'} w-full overflow-x-auto`}>
               <table
-                className={`w-full table-fixed text-left border-collapse ${
-                  canEdit ? 'min-w-[820px]' : 'min-w-[560px] md:min-w-0'
-                }`}
+                style={{ width: `${totalTableWidth}px` }}
+                className="table-fixed text-left border-collapse border-r border-[#EEF2EF]"
               >
+                <colgroup>
+                  <col style={{ width: `${columnWidths.no}px` }} />
+                  <col style={{ width: `${columnWidths.blok}px` }} />
+                  <col style={{ width: `${columnWidths.nama}px` }} />
+                  <col style={{ width: `${columnWidths.iuran}px` }} />
+                  <col style={{ width: `${columnWidths.barang}px` }} />
+                  <col style={{ width: `${columnWidths.keterangan}px` }} />
+                  {canEdit && <col style={{ width: `${columnWidths.aksi}px` }} />}
+                </colgroup>
                 <thead>
                   <tr className="border-b border-[#E8EEEA] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
                     <th
                       scope="col"
-                      className={`py-3 pl-3 pr-1.5 md:py-3.5 md:pl-4 md:pr-2 text-center font-semibold text-[#5A6B60] ${
-                        canEdit ? 'w-[5%]' : 'w-[6%]'
-                      }`}
+                      className="relative py-3 pl-3 pr-2 md:py-3.5 md:pl-3.5 text-center font-semibold text-[#5A6B60]"
                     >
-                      No
+                      <span>No</span>
+                      {renderResizeHandle('no', 'No')}
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 pl-4 pr-2 md:py-3.5 md:pl-5 bg-[#F4E9CC] text-[#6B4A10] border-r border-[#E4D5B1] ${
-                        canEdit ? 'w-[12%]' : 'w-[13%]'
-                      }`}
+                      className="relative py-3 pl-3 pr-2.5 md:py-3.5 md:pl-4 bg-[#F4E9CC] text-[#6B4A10] border-r border-[#E4D5B1]"
                     >
                       <button
                         type="button"
@@ -1942,12 +2232,11 @@ export function ResidentLedger({
                           <SortIcon field="blok" activeField={sortField} direction={sortDirection} />
                         </span>
                       </button>
+                      {renderResizeHandle('blok', 'Blok')}
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 px-2 md:py-3.5 md:px-3 ${
-                        canEdit ? 'w-[17%]' : 'w-[19%]'
-                      }`}
+                      className="relative py-3 px-2 md:py-3.5 md:px-3 overflow-hidden"
                     >
                       <button
                         type="button"
@@ -1963,12 +2252,11 @@ export function ResidentLedger({
                           <SortIcon field="nama" activeField={sortField} direction={sortDirection} />
                         </span>
                       </button>
+                      {renderResizeHandle('nama', 'Nama Warga')}
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 px-2 md:py-3.5 md:px-3 text-left ${
-                        canEdit ? 'w-[15%]' : 'w-[16%]'
-                      }`}
+                      className="relative py-3 px-2 md:py-3.5 md:px-3 text-left overflow-hidden"
                     >
                       <div className="inline-flex items-center justify-start gap-1">
                         <button
@@ -2000,12 +2288,11 @@ export function ResidentLedger({
                           </a>
                         )}
                       </div>
+                      {renderResizeHandle('iuran', 'Iuran')}
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 px-2 md:py-3.5 md:px-3 ${
-                        canEdit ? 'w-[17%]' : 'w-[20%]'
-                      }`}
+                      className="relative py-3 px-2 md:py-3.5 md:px-3 overflow-hidden"
                     >
                       <button
                         type="button"
@@ -2023,10 +2310,11 @@ export function ResidentLedger({
                           />
                         </span>
                       </button>
+                      {renderResizeHandle('barang', 'Barang')}
                     </th>
                     <th
                       scope="col"
-                      className={`py-3 pl-2 ${canEdit ? 'pr-3 w-[24%]' : 'pr-4 md:pr-5 w-[26%]'} md:py-3.5 md:pl-3`}
+                      className="relative py-3 pl-2 pr-3 md:py-3.5 md:pl-3 overflow-hidden"
                     >
                       <button
                         type="button"
@@ -2044,13 +2332,15 @@ export function ResidentLedger({
                           />
                         </span>
                       </button>
+                      {renderResizeHandle('keterangan', 'Keterangan')}
                     </th>
                     {canEdit && (
                       <th
                         scope="col"
-                        className="py-3 pl-2 pr-5 md:py-3.5 text-right whitespace-nowrap w-[10%]"
+                        className="relative py-3 pl-2 pr-5 md:py-3.5 text-right whitespace-nowrap"
                       >
                         <span>Aksi</span>
+                        {renderResizeHandle('aksi', 'Aksi')}
                       </th>
                     )}
                   </tr>
