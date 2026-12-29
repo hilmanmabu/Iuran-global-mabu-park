@@ -60,6 +60,7 @@ import {
   formatBlokCode,
   getDeletedDefaultBlockSlots,
   isDeletedSlotPayment,
+  isPlaceholderNama,
   makeDeletedSlotDocId,
   makeExpenseDocId,
   makePaymentDocId,
@@ -940,17 +941,21 @@ export function useMabuParkData() {
       const now = serverTimestamp();
       const actorName = currentOfficerName.slice(0, 80);
 
+      const cleanNama = (input.nama.trim() || PLACEHOLDER_NAMA_SENTINEL).slice(0, 80);
+      const cleanIuran = Math.max(0, Math.min(100000000, Math.round(input.totalIuran)));
+      const shouldClearKeterangan = cleanIuran <= 0 && isPlaceholderNama(cleanNama);
+
       const baseFields = {
         blokGroup: cleanGroup,
         nomorRumah: cleanNum,
         blok: cleanBlok,
         rt: input.rt,
-        nama: (input.nama.trim() || PLACEHOLDER_NAMA_SENTINEL).slice(0, 80),
+        nama: cleanNama,
         statusBayar: input.statusBayar,
-        totalIuran: Math.max(0, Math.min(100000000, Math.round(input.totalIuran))),
+        totalIuran: cleanIuran,
         sumbanganBarang: input.sumbanganBarang.trim().slice(0, 160),
-        partisipasi: cleanPeran,
-        catatan: input.catatan.trim().slice(0, 200),
+        partisipasi: shouldClearKeterangan ? [] : cleanPeran,
+        catatan: shouldClearKeterangan ? '' : input.catatan.trim().slice(0, 200),
         updatedBy: user.uid,
         updatedByName: actorName,
         updatedAt: now,
@@ -1061,12 +1066,14 @@ export function useMabuParkData() {
         nextAmount = Math.round(target / 2);
       }
 
+      const shouldClearKeterangan = nextAmount <= 0 && isPlaceholderNama(payment.nama);
       const path = `programs/${programId}/payments/${payment.id}`;
       try {
         await ensureDatabaseSeeded();
         await updateDoc(doc(db, 'programs', programId, 'payments', payment.id), {
           statusBayar: nextStatus,
           totalIuran: nextAmount,
+          ...(shouldClearKeterangan ? { catatan: '', partisipasi: [] } : {}),
           updatedBy: user.uid,
           updatedByName: currentOfficerName.slice(0, 80),
           updatedAt: serverTimestamp(),
@@ -1117,9 +1124,14 @@ export function useMabuParkData() {
         patch.sumbanganBarang !== undefined
           ? patch.sumbanganBarang.trim().slice(0, 160)
           : (payment.sumbanganBarang || '');
-      const nextCatatan =
-        patch.catatan !== undefined ? patch.catatan.trim().slice(0, 200) : payment.catatan;
-      const nextPartisipasi = patch.clearPartisipasi ? [] : payment.partisipasi;
+      const shouldClearKeterangan = nextIuran <= 0 && isPlaceholderNama(nextNama);
+      const nextCatatan = shouldClearKeterangan
+        ? ''
+        : patch.catatan !== undefined
+          ? patch.catatan.trim().slice(0, 200)
+          : payment.catatan;
+      const shouldClearPartisipasi = Boolean(patch.clearPartisipasi) || shouldClearKeterangan;
+      const nextPartisipasi = shouldClearPartisipasi ? [] : payment.partisipasi;
       const nextStatus = deriveStatusBayar(nextIuran, nextBarang, targetPerRumah);
 
       const currentNamaNormalized = payment.nama.trim() || PLACEHOLDER_NAMA_SENTINEL;
@@ -1133,7 +1145,7 @@ export function useMabuParkData() {
         nextBarang !== (payment.sumbanganBarang || '') ||
         nextCatatan !== payment.catatan ||
         nextStatus !== payment.statusBayar ||
-        (patch.clearPartisipasi && payment.partisipasi.length > 0);
+        (shouldClearPartisipasi && payment.partisipasi.length > 0);
 
       if (!hasChanged) return;
 
@@ -1154,7 +1166,7 @@ export function useMabuParkData() {
         updatedByName: actorName,
         updatedAt: now,
       };
-      if (patch.clearPartisipasi || isPlaceholder) {
+      if (shouldClearPartisipasi || isPlaceholder) {
         updateFields.partisipasi = nextPartisipasi;
       }
 

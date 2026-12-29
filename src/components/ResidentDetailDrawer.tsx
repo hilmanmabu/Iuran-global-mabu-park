@@ -192,7 +192,7 @@ export function ResidentDetailDrawer({
                   <dd className="text-right font-medium text-[#166534]">{warga.sumbanganBarang}</dd>
                 </div>
               )}
-              {warga.catatan && (
+              {warga.catatan && !(warga.totalIuran <= 0 && isPlaceholderNama(warga.nama)) && (
                 <div className="py-2.5 flex items-start justify-between gap-4">
                   <dt className="text-[#5A6B60] shrink-0">Keterangan</dt>
                   <dd className="text-right text-[#141C17]">{warga.catatan}</dd>

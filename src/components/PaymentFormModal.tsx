@@ -83,6 +83,8 @@ export function PaymentFormModal({
   const sanitizedNominal = Number.isFinite(totalIuran) ? Math.max(0, totalIuran) : 0;
   const cleanBarang = sumbanganBarang.trim();
   const cleanNama = nama.trim() || PLACEHOLDER_NAMA_SENTINEL;
+  const shouldClearKeterangan = sanitizedNominal <= 0 && isPlaceholderNama(cleanNama);
+  const effectiveCatatan = shouldClearKeterangan ? '' : catatan.trim();
   const derivedStatus: StatusBayar =
     (sanitizedNominal >= program.targetPerRumah && program.targetPerRumah > 0) ||
     (sanitizedNominal === 0 && cleanBarang.length > 0)
@@ -120,8 +122,8 @@ export function PaymentFormModal({
         statusBayar: derivedStatus,
         totalIuran: sanitizedNominal,
         sumbanganBarang: cleanBarang,
-        partisipasi: editingPayment?.partisipasi ?? [],
-        catatan: catatan.trim(),
+        partisipasi: shouldClearKeterangan ? [] : (editingPayment?.partisipasi ?? []),
+        catatan: effectiveCatatan,
       });
       setConfirmStep(false);
       onClose();
@@ -479,10 +481,10 @@ export function PaymentFormModal({
                   </div>
                 )}
 
-                {catatan.trim() && (
+                {effectiveCatatan && (
                   <div className="flex items-start justify-between gap-3">
                     <span className="text-[#5A6B60] shrink-0">Keterangan</span>
-                    <span className="text-[#394A40] text-right">{catatan.trim()}</span>
+                    <span className="text-[#394A40] text-right">{effectiveCatatan}</span>
                   </div>
                 )}
               </div>

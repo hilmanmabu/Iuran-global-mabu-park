@@ -266,6 +266,9 @@ interface ResidentLedgerProps {
 }
 
 function getKeteranganItems(warga: ResidentPayment): string[] {
+  if (warga.totalIuran <= 0 && isPlaceholderNama(warga.nama)) {
+    return [];
+  }
   const items = [...warga.partisipasi];
   if (warga.catatan && warga.catatan.trim() !== '') {
     items.push(warga.catatan.trim());
@@ -1398,7 +1401,8 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
     const numericIuran = iuranText.trim() === '' ? 0 : Number.parseInt(iuranText, 10) || 0;
     const clampedIuran = Math.max(0, Math.min(100000000, numericIuran));
     const cleanBarang = barangText.trim().slice(0, 160);
-    const cleanKet = ketText.trim().slice(0, 200);
+    const shouldClearKet = clampedIuran <= 0 && isPlaceholderNama(cleanNama);
+    const cleanKet = shouldClearKet ? '' : ketText.trim().slice(0, 200);
     const derivedStatus = deriveStatusBayar(clampedIuran, cleanBarang, targetPerRumah);
 
     setSaving(true);
@@ -1663,7 +1667,8 @@ function MobileQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
     const cleanNama = namaText.trim() || PLACEHOLDER_NAMA_SENTINEL;
     const clampedIuran = Math.max(0, Math.min(100000000, parsedQuickIuran));
     const cleanBarang = barangText.trim().slice(0, 160);
-    const cleanKet = ketText.trim().slice(0, 200);
+    const shouldClearKet = clampedIuran <= 0 && isPlaceholderNama(cleanNama);
+    const cleanKet = shouldClearKet ? '' : ketText.trim().slice(0, 200);
     const derivedStatus = deriveStatusBayar(clampedIuran, cleanBarang, targetPerRumah);
 
     setSaving(true);
@@ -2349,7 +2354,7 @@ export function ResidentLedger({
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Bagikan rekap keseluruhan iuran warga yang sudah berpartisipasi ke WhatsApp"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
                 >
                   <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="sm:hidden">Kirim ke WA</span>
@@ -2477,7 +2482,7 @@ export function ResidentLedger({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Bagikan rekap keseluruhan iuran ke WhatsApp"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#BFE0C9] bg-[#EFF8F2] text-[#15803D] hover:bg-[#DCF1E3] whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap"
                     >
                       <MessageCircle className="w-3 h-3" aria-hidden="true" />
                       <span>Kirim ke WA</span>
@@ -2577,7 +2582,7 @@ export function ResidentLedger({
                             rel="noopener noreferrer"
                             title="Share rekap keseluruhan iuran via WhatsApp"
                             aria-label="Share rekap keseluruhan iuran via WhatsApp"
-                            className="inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-md text-[#15803D] hover:bg-[#E7F5EC] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534]"
+                            className="inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-md bg-[#15803D] hover:bg-[#166534] text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534]"
                           >
                             <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                           </a>
