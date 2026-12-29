@@ -41,12 +41,14 @@ export function PaymentFormModal({
   const [catatan, setCatatan] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmStep, setConfirmStep] = useState(false);
   const nominalInputRef = useRef<HTMLInputElement>(null);
   const catatanInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConfirmStep(false);
     if (editingPayment) {
       const matchingCatalog = MABU_PARK_BLOCKS.find(
         (b) => b.code.replace('-S', '') === editingPayment.blokGroup && b.rt === editingPayment.rt,
@@ -78,7 +80,18 @@ export function PaymentFormModal({
 
   const selectedBlockInfo = MABU_PARK_BLOCKS.find((b) => b.code === blokChoice);
 
-  const handleSubmit = async (e: FormEvent) => {
+  const sanitizedNominal = Number.isFinite(totalIuran) ? Math.max(0, totalIuran) : 0;
+  const cleanBarang = sumbanganBarang.trim();
+  const cleanNama = nama.trim() || PLACEHOLDER_NAMA_SENTINEL;
+  const derivedStatus: StatusBayar =
+    (sanitizedNominal >= program.targetPerRumah && program.targetPerRumah > 0) ||
+    (sanitizedNominal === 0 && cleanBarang.length > 0)
+      ? 'lunas'
+      : sanitizedNominal > 0 || cleanBarang.length > 0
+        ? 'sebagian'
+        : 'belum';
+
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!nomorRumah.trim()) {
       setError('Nomor rumah wajib diisi.');
@@ -88,18 +101,11 @@ export function PaymentFormModal({
       setError('Sesuai denah Perumahan Mabu Park, pada tiap blok tidak ada nomor 13.');
       return;
     }
+    setError(null);
+    setConfirmStep(true);
+  };
 
-    const sanitizedNominal = Number.isFinite(totalIuran) ? Math.max(0, totalIuran) : 0;
-    const cleanBarang = sumbanganBarang.trim();
-    const cleanNama = nama.trim() || PLACEHOLDER_NAMA_SENTINEL;
-    const derivedStatus: StatusBayar =
-      (sanitizedNominal >= program.targetPerRumah && program.targetPerRumah > 0) ||
-      (sanitizedNominal === 0 && cleanBarang.length > 0)
-        ? 'lunas'
-        : sanitizedNominal > 0 || cleanBarang.length > 0
-          ? 'sebagian'
-          : 'belum';
-
+  const handleConfirmSave = async () => {
     const targetExistingId =
       editingPayment && !editingPayment.isPlaceholder ? editingPayment.id : null;
 
@@ -117,6 +123,7 @@ export function PaymentFormModal({
         partisipasi: editingPayment?.partisipasi ?? [],
         catatan: catatan.trim(),
       });
+      setConfirmStep(false);
       onClose();
     } catch {
       setError('Gagal menyimpan data warga. Pastikan akun Anda memiliki akses Ketua RT atau Bendahara.');
@@ -387,6 +394,130 @@ export function PaymentFormModal({
           </div>
         </form>
       </div>
+
+      {confirmStep && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-confirm-iuran-title"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!saving) setConfirmStep(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#E8EEEA]">
+              <h3 id="modal-confirm-iuran-title" className="text-base font-bold text-[#111A15]">
+                Konfirmasi Iuran Warga
+              </h3>
+              <p className="text-xs text-[#5A6B60] mt-0.5">
+                Pastikan nominal dan data sudah sesuai sebelum disimpan.
+              </p>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              {error && (
+                <div className="p-2.5 rounded-lg bg-[#FDF2F2] border border-[#EBCACA] text-[#B91C1C]">
+                  {error}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-xl bg-[#FAFBF9] border border-[#E6ECE7] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5A6B60]">Blok / RT</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FBF5E4] border border-[#E0CFA4] font-mono font-bold text-[#5C3D0A]">
+                      {`${blokChoice.replace('-S', '')}${nomorRumah.trim()}`}
+                    </span>
+                    <span className="text-[#5A6B60] font-medium">{rt}</span>
+                  </span>
+                </div>
+
+                {nama.trim() && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[#5A6B60] shrink-0">Nama Warga</span>
+                    <span className="font-semibold text-[#111A15] text-right truncate">
+                      {nama.trim()}
+                    </span>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-[#E8EEEA] flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#111A15]">Nominal Iuran</span>
+                  <span className="text-base font-mono font-bold tabular-nums text-[#166534]">
+                    {formatRupiah(sanitizedNominal)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5A6B60]">Status</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border font-semibold ${
+                      derivedStatus === 'lunas'
+                        ? 'bg-[#EEF6F0] text-[#15803D] border-[#C6DACA]'
+                        : derivedStatus === 'sebagian'
+                          ? 'bg-[#FFF8EB] text-[#B45309] border-[#EDD5A6]'
+                          : 'bg-[#FDF2F2] text-[#B91C1C] border-[#EBCACA]'
+                    }`}
+                  >
+                    {derivedStatus === 'lunas'
+                      ? 'Lunas'
+                      : derivedStatus === 'sebagian'
+                        ? 'Sebagian'
+                        : 'Belum Bayar'}
+                  </span>
+                </div>
+
+                {cleanBarang && (
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-[#5A6B60] shrink-0">Barang</span>
+                    <span className="font-medium text-[#166534] text-right">{cleanBarang}</span>
+                  </div>
+                )}
+
+                {catatan.trim() && (
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-[#5A6B60] shrink-0">Keterangan</span>
+                    <span className="text-[#394A40] text-right">{catatan.trim()}</span>
+                  </div>
+                )}
+              </div>
+
+              {editingPayment?.statusBayar === 'belum' && derivedStatus !== 'belum' && (
+                <p className="text-[11px] leading-relaxed text-[#4D5E53] bg-[#F4F9F5] border border-[#D4E6D9] rounded-lg px-3 py-2">
+                  Belum tersimpan. Setelah klik <strong>OK</strong>, data warga ini akan berpindah
+                  ke daftar <strong>Sudah Bayar</strong>.
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#FAFBF9] border-t border-[#E8EEEA] flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmStep(false)}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] hover:border-[#9EB3A5] disabled:opacity-50 rounded-xl transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleConfirmSave()}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-xl transition-colors"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{saving ? 'Menyimpan...' : 'OK'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -55,6 +55,16 @@ interface QuickPickerRequest {
   onSelectManual: () => void;
 }
 
+interface PendingIuranConfirm {
+  warga: ResidentPayment;
+  previousAmount: number;
+  nextAmount: number;
+  barang: string;
+  keterangan: string;
+  onReopenEdit: (draftAmount: number) => void;
+  onCommit: () => Promise<void>;
+}
+
 export type SortField = 'blok' | 'nama' | 'totalIuran' | 'sumbanganBarang' | 'partisipasi';
 export type SortDirection = 'asc' | 'desc';
 export type ViewMode = 'tabel' | 'kartu';
@@ -557,6 +567,7 @@ interface InlineEditableRowProps {
   onInlineUpdatePayment: (payment: ResidentPayment, patch: InlinePaymentPatch) => Promise<void>;
   onDeletePayment: (payment: ResidentPayment) => void;
   onOpenQuickPicker: (request: QuickPickerRequest) => void;
+  onRequestIuranConfirm: (request: PendingIuranConfirm) => void;
 }
 
 /* Fast zero-hook read-only row for public visitors (renders 400+ block rows instantaneously) */
@@ -655,12 +666,50 @@ const InlineEditableRow = memo(function InlineEditableRow({
   onInlineUpdatePayment,
   onDeletePayment,
   onOpenQuickPicker,
+  onRequestIuranConfirm,
 }: InlineEditableRowProps) {
   const ed = useInlineRowEditor(warga, onInlineUpdatePayment);
   const [iuranManual, setIuranManual] = useState(false);
   const [ketManual, setKetManual] = useState(false);
   const iuranInputRef = useRef<HTMLInputElement | null>(null);
   const ketInputRef = useRef<HTMLInputElement | null>(null);
+  const iuranCancelRef = useRef(false);
+
+  const openIuranConfirm = (nextAmount: number) => {
+    const clamped = Math.max(0, Math.min(100000000, Math.round(nextAmount)));
+    setIuranManual(false);
+    ed.setIuranFocused(false);
+    if (clamped === warga.totalIuran) {
+      ed.setIuranDraft(String(warga.totalIuran));
+      return;
+    }
+    ed.setIuranDraft(String(warga.totalIuran));
+    onRequestIuranConfirm({
+      warga,
+      previousAmount: warga.totalIuran,
+      nextAmount: clamped,
+      barang: ed.barangText,
+      keterangan: ed.keteranganCombined,
+      onReopenEdit: (draftAmount) => {
+        iuranCancelRef.current = false;
+        setIuranManual(true);
+        ed.setIuranFocused(true);
+        ed.setIuranDraft(draftAmount > 0 ? String(draftAmount) : '');
+        requestAnimationFrame(() => {
+          iuranInputRef.current?.focus();
+          iuranInputRef.current?.select();
+        });
+      },
+      onCommit: async () => {
+        await ed.applyIuranPreset(clamped);
+      },
+    });
+  };
+
+  const submitManualIuran = () => {
+    const parsed = ed.iuranDraft.trim() === '' ? 0 : Number.parseInt(ed.iuranDraft, 10) || 0;
+    openIuranConfirm(parsed);
+  };
 
   return (
     <tr
@@ -777,25 +826,30 @@ const InlineEditableRow = memo(function InlineEditableRow({
               }}
               onBlur={(e) => {
                 if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
-                setIuranManual(false);
-                void ed.commitIuran();
+                if (iuranCancelRef.current) {
+                  iuranCancelRef.current = false;
+                  return;
+                }
+                submitManualIuran();
               }}
-              onKeyDown={(e) =>
-                ed.handleFieldKeyDown(e, () => {
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  submitManualIuran();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  iuranCancelRef.current = true;
                   setIuranManual(false);
                   ed.setIuranFocused(false);
                   ed.setIuranDraft(String(warga.totalIuran));
-                })
-              }
+                }
+              }}
               className="flex-1 min-w-0 h-8 px-2 text-sm text-left font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
             />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setIuranManual(false);
-                void ed.commitIuran();
-              }}
+              onClick={() => submitManualIuran()}
               title="Konfirmasi nominal iuran"
               aria-label={`Konfirmasi iuran ${ed.displayNama || ed.displayBlok}`}
               className="w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534]"
@@ -814,9 +868,10 @@ const InlineEditableRow = memo(function InlineEditableRow({
                 anchorRect: e.currentTarget.getBoundingClientRect(),
                 currentValue: warga.totalIuran,
                 onSelectPreset: (val) => {
-                  void ed.applyIuranPreset(Number(val));
+                  openIuranConfirm(Number(val));
                 },
                 onSelectManual: () => {
+                  iuranCancelRef.current = false;
                   setIuranManual(true);
                   ed.setIuranFocused(true);
                   ed.setIuranDraft(warga.totalIuran > 0 ? String(warga.totalIuran) : '');
@@ -978,12 +1033,50 @@ const MobileEditableRow = memo(function MobileEditableRow({
   onInlineUpdatePayment,
   onDeletePayment,
   onOpenQuickPicker,
+  onRequestIuranConfirm,
 }: InlineEditableRowProps) {
   const ed = useInlineRowEditor(warga, onInlineUpdatePayment);
   const [iuranManual, setIuranManual] = useState(false);
   const [ketManual, setKetManual] = useState(false);
   const iuranInputRef = useRef<HTMLInputElement | null>(null);
   const ketInputRef = useRef<HTMLInputElement | null>(null);
+  const iuranCancelRef = useRef(false);
+
+  const openIuranConfirm = (nextAmount: number) => {
+    const clamped = Math.max(0, Math.min(100000000, Math.round(nextAmount)));
+    setIuranManual(false);
+    ed.setIuranFocused(false);
+    if (clamped === warga.totalIuran) {
+      ed.setIuranDraft(String(warga.totalIuran));
+      return;
+    }
+    ed.setIuranDraft(String(warga.totalIuran));
+    onRequestIuranConfirm({
+      warga,
+      previousAmount: warga.totalIuran,
+      nextAmount: clamped,
+      barang: ed.barangText,
+      keterangan: ed.keteranganCombined,
+      onReopenEdit: (draftAmount) => {
+        iuranCancelRef.current = false;
+        setIuranManual(true);
+        ed.setIuranFocused(true);
+        ed.setIuranDraft(draftAmount > 0 ? String(draftAmount) : '');
+        requestAnimationFrame(() => {
+          iuranInputRef.current?.focus();
+          iuranInputRef.current?.select();
+        });
+      },
+      onCommit: async () => {
+        await ed.applyIuranPreset(clamped);
+      },
+    });
+  };
+
+  const submitManualIuran = () => {
+    const parsed = ed.iuranDraft.trim() === '' ? 0 : Number.parseInt(ed.iuranDraft, 10) || 0;
+    openIuranConfirm(parsed);
+  };
 
   return (
     <div
@@ -1110,25 +1203,30 @@ const MobileEditableRow = memo(function MobileEditableRow({
               }}
               onBlur={(e) => {
                 if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
-                setIuranManual(false);
-                void ed.commitIuran();
+                if (iuranCancelRef.current) {
+                  iuranCancelRef.current = false;
+                  return;
+                }
+                submitManualIuran();
               }}
-              onKeyDown={(e) =>
-                ed.handleFieldKeyDown(e, () => {
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  submitManualIuran();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  iuranCancelRef.current = true;
                   setIuranManual(false);
                   ed.setIuranFocused(false);
                   ed.setIuranDraft(String(warga.totalIuran));
-                })
-              }
+                }
+              }}
               className="flex-1 min-w-0 h-9 px-2 text-xs text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] focus:outline-none text-[#111A15]"
             />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setIuranManual(false);
-                void ed.commitIuran();
-              }}
+              onClick={() => submitManualIuran()}
               title="Konfirmasi nominal iuran"
               aria-label={`Konfirmasi iuran ${ed.displayNama || ed.displayBlok}`}
               className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors"
@@ -1147,9 +1245,10 @@ const MobileEditableRow = memo(function MobileEditableRow({
                 anchorRect: e.currentTarget.getBoundingClientRect(),
                 currentValue: warga.totalIuran,
                 onSelectPreset: (val) => {
-                  void ed.applyIuranPreset(Number(val));
+                  openIuranConfirm(Number(val));
                 },
                 onSelectManual: () => {
+                  iuranCancelRef.current = false;
                   setIuranManual(true);
                   ed.setIuranFocused(true);
                   ed.setIuranDraft(warga.totalIuran > 0 ? String(warga.totalIuran) : '');
@@ -1800,6 +1899,55 @@ export function ResidentLedger({
     setQuickPicker(null);
   }, []);
 
+  const [pendingIuranConfirm, setPendingIuranConfirm] = useState<PendingIuranConfirm | null>(null);
+  const [confirmingIuran, setConfirmingIuran] = useState(false);
+  const [confirmIuranError, setConfirmIuranError] = useState<string | null>(null);
+
+  const requestIuranConfirm = useCallback((request: PendingIuranConfirm) => {
+    setConfirmIuranError(null);
+    setPendingIuranConfirm(request);
+  }, []);
+
+  const closeIuranConfirm = useCallback(() => {
+    if (confirmingIuran) return;
+    setConfirmIuranError(null);
+    setPendingIuranConfirm(null);
+  }, [confirmingIuran]);
+
+  const handleEditFromConfirm = useCallback(() => {
+    if (!pendingIuranConfirm || confirmingIuran) return;
+    const { nextAmount, onReopenEdit } = pendingIuranConfirm;
+    setConfirmIuranError(null);
+    setPendingIuranConfirm(null);
+    requestAnimationFrame(() => onReopenEdit(nextAmount));
+  }, [pendingIuranConfirm, confirmingIuran]);
+
+  const handleConfirmIuranOk = useCallback(async () => {
+    if (!pendingIuranConfirm || confirmingIuran) return;
+    setConfirmingIuran(true);
+    setConfirmIuranError(null);
+    try {
+      await pendingIuranConfirm.onCommit();
+      setPendingIuranConfirm(null);
+    } catch {
+      setConfirmIuranError('Gagal menyimpan nominal iuran. Silakan coba lagi.');
+    } finally {
+      setConfirmingIuran(false);
+    }
+  }, [pendingIuranConfirm, confirmingIuran]);
+
+  useEffect(() => {
+    if (!pendingIuranConfirm) return;
+    const handleKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmingIuran) {
+        setConfirmIuranError(null);
+        setPendingIuranConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [pendingIuranConfirm, confirmingIuran]);
+
   const initialSavedWidths = useRef<ColumnWidths | null>(loadSavedColumnWidths());
   const hasCustomWidthsRef = useRef<boolean>(initialSavedWidths.current !== null);
   const autoFittedOnceRef = useRef<boolean>(false);
@@ -2299,6 +2447,7 @@ export function ResidentLedger({
                     onInlineUpdatePayment={onInlineUpdatePayment}
                     onDeletePayment={onDeletePayment}
                     onOpenQuickPicker={openQuickPicker}
+                    onRequestIuranConfirm={requestIuranConfirm}
                   />
                 ))}
                 {!hasActiveFilters && (
@@ -2507,6 +2656,7 @@ export function ResidentLedger({
                         onInlineUpdatePayment={onInlineUpdatePayment}
                         onDeletePayment={onDeletePayment}
                         onOpenQuickPicker={openQuickPicker}
+                        onRequestIuranConfirm={requestIuranConfirm}
                       />
                     ) : (
                       <ReadOnlyLedgerRow
@@ -2764,6 +2914,156 @@ export function ResidentLedger({
               </button>
             </div>
           </>
+        );
+      })()}
+
+      {/* Modal Konfirmasi Nominal Iuran Warga (Tombol Edit & OK) */}
+      {pendingIuranConfirm && (() => {
+        const { warga, previousAmount, nextAmount, barang, keterangan } = pendingIuranConfirm;
+        const displayBlok = formatDisplayBlok(warga);
+        const hasRealNama = !isPlaceholderNama(warga.nama);
+        const nextStatus = deriveStatusBayar(nextAmount, barang, program.targetPerRumah);
+        const nextStatusLabel =
+          nextStatus === 'lunas'
+            ? 'Lunas'
+            : nextStatus === 'sebagian'
+              ? 'Sebagian'
+              : 'Belum Bayar';
+        const nextStatusClass =
+          nextStatus === 'lunas'
+            ? 'bg-[#EEF6F0] text-[#15803D] border-[#C6DACA]'
+            : nextStatus === 'sebagian'
+              ? 'bg-[#FFF8EB] text-[#B45309] border-[#EDD5A6]'
+              : 'bg-[#FDF2F2] text-[#B91C1C] border-[#EBCACA]';
+        const willMoveToPaid = warga.statusBayar === 'belum' && nextStatus !== 'belum';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-iuran-title"
+            onClick={closeIuranConfirm}
+          >
+            <div
+              className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl shadow-xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-[#E8EEEA] flex items-start justify-between gap-3">
+                <div>
+                  <h3 id="confirm-iuran-title" className="text-base font-bold text-[#111A15]">
+                    Konfirmasi Iuran Warga
+                  </h3>
+                  <p className="text-xs text-[#5A6B60] mt-0.5">
+                    Pastikan nominal sudah benar sebelum disimpan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeIuranConfirm}
+                  disabled={confirmingIuran}
+                  aria-label="Tutup konfirmasi"
+                  className="p-1.5 -mr-1.5 -mt-1 text-[#5A6B60] hover:text-[#111A15] hover:bg-[#F3F6F4] rounded-lg disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {confirmIuranError && (
+                  <div className="p-2.5 rounded-lg bg-[#FDF2F2] border border-[#EBCACA] text-xs font-medium text-[#B91C1C]">
+                    {confirmIuranError}
+                  </div>
+                )}
+
+                <div className="p-3.5 rounded-xl bg-[#FAFBF9] border border-[#E6ECE7] space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#5A6B60]">Blok / RT</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-[#FBF5E4] border border-[#E0CFA4] font-mono font-bold text-[#5C3D0A]">
+                        {displayBlok}
+                      </span>
+                      <span className="text-[#5A6B60] font-medium">{warga.rt}</span>
+                    </span>
+                  </div>
+
+                  {hasRealNama && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[#5A6B60] shrink-0">Nama Warga</span>
+                      <span className="font-semibold text-[#111A15] text-right truncate">
+                        {warga.nama}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-[#E8EEEA] flex items-center justify-between gap-2">
+                    <span className="text-[#5A6B60]">Sebelumnya</span>
+                    <span className="font-mono font-medium tabular-nums text-[#68796E]">
+                      {formatRupiah(previousAmount)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#111A15]">Nominal Baru</span>
+                    <span className="text-base font-mono font-bold tabular-nums text-[#166534]">
+                      {formatRupiah(nextAmount)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#5A6B60]">Status</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-semibold ${nextStatusClass}`}
+                    >
+                      {nextStatusLabel}
+                    </span>
+                  </div>
+
+                  {barang && (
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-[#5A6B60] shrink-0">Barang</span>
+                      <span className="font-medium text-[#166534] text-right">{barang}</span>
+                    </div>
+                  )}
+
+                  {keterangan && (
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-[#5A6B60] shrink-0">Keterangan</span>
+                      <span className="text-[#394A40] text-right">{keterangan}</span>
+                    </div>
+                  )}
+                </div>
+
+                {willMoveToPaid && (
+                  <p className="text-[11px] leading-relaxed text-[#4D5E53] bg-[#F4F9F5] border border-[#D4E6D9] rounded-lg px-3 py-2">
+                    Belum tersimpan. Setelah klik <strong>OK</strong>, data warga ini akan
+                    berpindah ke daftar <strong>Sudah Bayar</strong>.
+                  </p>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 bg-[#FAFBF9] border-t border-[#E8EEEA] flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={confirmingIuran}
+                  onClick={handleEditFromConfirm}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] hover:border-[#9EB3A5] disabled:opacity-50 rounded-xl transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={confirmingIuran}
+                  onClick={() => void handleConfirmIuranOk()}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-xl transition-colors"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{confirmingIuran ? 'Menyimpan...' : 'OK'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         );
       })()}
     </section>
