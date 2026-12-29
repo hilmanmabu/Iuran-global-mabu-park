@@ -763,30 +763,46 @@ const InlineEditableRow = memo(function InlineEditableRow({
         onClick={(e) => e.stopPropagation()}
       >
         {iuranManual ? (
-          <input
-            ref={iuranInputRef}
-            type="text"
-            inputMode="numeric"
-            aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
-            value={ed.iuranDraft}
-            placeholder="0"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
-              ed.setIuranDraft(digits);
-            }}
-            onBlur={() => {
-              setIuranManual(false);
-              void ed.commitIuran();
-            }}
-            onKeyDown={(e) =>
-              ed.handleFieldKeyDown(e, () => {
+          <div className="flex items-center gap-1 w-full min-w-0">
+            <input
+              ref={iuranInputRef}
+              type="text"
+              inputMode="numeric"
+              aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
+              value={ed.iuranDraft}
+              placeholder="0"
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+                ed.setIuranDraft(digits);
+              }}
+              onBlur={(e) => {
+                if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
                 setIuranManual(false);
-                ed.setIuranFocused(false);
-                ed.setIuranDraft(String(warga.totalIuran));
-              })
-            }
-            className="w-full min-w-0 h-8 px-2 text-sm text-left font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
-          />
+                void ed.commitIuran();
+              }}
+              onKeyDown={(e) =>
+                ed.handleFieldKeyDown(e, () => {
+                  setIuranManual(false);
+                  ed.setIuranFocused(false);
+                  ed.setIuranDraft(String(warga.totalIuran));
+                })
+              }
+              className="flex-1 min-w-0 h-8 px-2 text-sm text-left font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none text-[#111A15]"
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setIuranManual(false);
+                void ed.commitIuran();
+              }}
+              title="Konfirmasi nominal iuran"
+              aria-label={`Konfirmasi iuran ${ed.displayNama || ed.displayBlok}`}
+              className="w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#166534]"
+            >
+              <Check className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -1080,30 +1096,46 @@ const MobileEditableRow = memo(function MobileEditableRow({
         />
 
         {iuranManual ? (
-          <input
-            ref={iuranInputRef}
-            type="text"
-            inputMode="numeric"
-            aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
-            value={ed.iuranDraft}
-            placeholder="Nominal Rp"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
-              ed.setIuranDraft(digits);
-            }}
-            onBlur={() => {
-              setIuranManual(false);
-              void ed.commitIuran();
-            }}
-            onKeyDown={(e) =>
-              ed.handleFieldKeyDown(e, () => {
+          <div className="flex items-center gap-1 w-[156px] shrink-0">
+            <input
+              ref={iuranInputRef}
+              type="text"
+              inputMode="numeric"
+              aria-label={`Iuran ${ed.displayNama || ed.displayBlok}`}
+              value={ed.iuranDraft}
+              placeholder="Nominal Rp"
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 9);
+                ed.setIuranDraft(digits);
+              }}
+              onBlur={(e) => {
+                if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
                 setIuranManual(false);
-                ed.setIuranFocused(false);
-                ed.setIuranDraft(String(warga.totalIuran));
-              })
-            }
-            className="w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] focus:outline-none text-[#111A15]"
-          />
+                void ed.commitIuran();
+              }}
+              onKeyDown={(e) =>
+                ed.handleFieldKeyDown(e, () => {
+                  setIuranManual(false);
+                  ed.setIuranFocused(false);
+                  ed.setIuranDraft(String(warga.totalIuran));
+                })
+              }
+              className="flex-1 min-w-0 h-9 px-2 text-xs text-right font-mono font-semibold tabular-nums rounded-lg border bg-white border-[#166534] focus:outline-none text-[#111A15]"
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setIuranManual(false);
+                void ed.commitIuran();
+              }}
+              title="Konfirmasi nominal iuran"
+              aria-label={`Konfirmasi iuran ${ed.displayNama || ed.displayBlok}`}
+              className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors"
+            >
+              <Check className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -1352,25 +1384,40 @@ function InlineQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
         </td>
         <td className="py-2 px-1 md:py-2.5 md:px-2">
           {iuranManual ? (
-            <input
-              ref={iuranInputRef}
-              type="text"
-              inputMode="numeric"
-              aria-label="Iuran warga baru"
-              value={iuranText}
-              onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
-              onBlur={() => setIuranManual(false)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
+            <div className="flex items-center gap-1 w-full min-w-0">
+              <input
+                ref={iuranInputRef}
+                type="text"
+                inputMode="numeric"
+                aria-label="Iuran warga baru"
+                value={iuranText}
+                onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                onBlur={(e) => {
+                  if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
                   setIuranManual(false);
-                } else {
-                  handleKeyDown(e);
-                }
-              }}
-              placeholder="Rp"
-              className="w-full min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-left font-mono tabular-nums bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
-            />
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIuranManual(false);
+                  } else {
+                    handleKeyDown(e);
+                  }
+                }}
+                placeholder="Rp"
+                className="flex-1 min-w-0 h-7 md:h-8 px-1 md:px-2 text-[10.5px] sm:text-xs md:text-sm text-left font-mono tabular-nums bg-white border border-[#166534] ring-2 ring-[#166534]/15 rounded-md md:rounded-lg text-[#111A15] placeholder:text-[#9AA9A0] focus:outline-none"
+              />
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setIuranManual(false)}
+                title="Konfirmasi nominal iuran"
+                aria-label="Konfirmasi iuran warga baru"
+                className="w-7 h-7 md:w-8 md:h-8 shrink-0 inline-flex items-center justify-center rounded-md md:rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors"
+              >
+                <Check className="w-3.5 h-3.5 md:w-4 md:h-4" aria-hidden="true" />
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -1582,17 +1629,38 @@ function MobileQuickAdd({ targetPerRumah, onCreate, onOpenQuickPicker }: InlineQ
           className="flex-1 min-w-0 h-9 px-3 text-xs bg-white border border-[#CED8D0] rounded-lg text-[#111A15] placeholder:text-[#8E9E93] focus:border-[#166534] focus:outline-none"
         />
         {iuranManual ? (
-          <input
-            ref={iuranInputRef}
-            type="text"
-            inputMode="numeric"
-            aria-label="Iuran warga baru"
-            value={iuranText}
-            onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
-            onBlur={() => setIuranManual(false)}
-            placeholder="Nominal Rp"
-            className="w-[128px] shrink-0 h-9 px-2.5 text-xs text-right font-mono tabular-nums bg-white border border-[#166534] rounded-lg text-[#111A15] focus:outline-none"
-          />
+          <div className="flex items-center gap-1 w-[156px] shrink-0">
+            <input
+              ref={iuranInputRef}
+              type="text"
+              inputMode="numeric"
+              aria-label="Iuran warga baru"
+              value={iuranText}
+              onChange={(e) => setIuranText(e.target.value.replace(/\D/g, '').slice(0, 9))}
+              onBlur={(e) => {
+                if (e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
+                setIuranManual(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  e.preventDefault();
+                  setIuranManual(false);
+                }
+              }}
+              placeholder="Nominal Rp"
+              className="flex-1 min-w-0 h-9 px-2 text-xs text-right font-mono tabular-nums bg-white border border-[#166534] rounded-lg text-[#111A15] focus:outline-none"
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setIuranManual(false)}
+              title="Konfirmasi nominal iuran"
+              aria-label="Konfirmasi iuran warga baru"
+              className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg bg-[#166534] hover:bg-[#14532D] text-white transition-colors"
+            >
+              <Check className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -1925,10 +1993,75 @@ export function ResidentLedger({
         {/* Filter Toolbar */}
         <div className="p-3.5 sm:p-5 border-b border-[#E8EEEA] space-y-3 bg-[#FCFDFC]">
           <div className="flex flex-col lg:flex-row lg:items-center gap-3 min-w-0">
-            {/* Search Input */}
-            <div className="relative w-full lg:flex-1 min-w-0">
+            {/* Search Input dengan Efek Laser Keliling */}
+            <div className="mabu-search-laser group relative w-full lg:flex-1 min-w-0 rounded-xl">
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10 w-full h-full overflow-visible opacity-90 group-focus-within:opacity-100 transition-opacity"
+                fill="none"
+              >
+                {/* Halo lembut mengikuti jalur laser */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  rx="12"
+                  ry="12"
+                  pathLength={100}
+                  stroke="#22C55E"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeOpacity="0.4"
+                  className="mabu-laser-tail"
+                  style={{ filter: 'blur(2.5px)' }}
+                />
+                {/* Ekor laser hijau */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  rx="12"
+                  ry="12"
+                  pathLength={100}
+                  stroke="#16A34A"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeOpacity="0.7"
+                  className="mabu-laser-tail"
+                />
+                {/* Badan laser terang */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  rx="12"
+                  ry="12"
+                  pathLength={100}
+                  stroke="#22C55E"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  className="mabu-laser-mid"
+                />
+                {/* Ujung inti laser putih-hijau */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  rx="12"
+                  ry="12"
+                  pathLength={100}
+                  stroke="#DCFCE7"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="mabu-laser-tip"
+                />
+              </svg>
               <Search
-                className="w-4 h-4 text-[#68796E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-[#166534]/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-20"
                 aria-hidden="true"
               />
               <input
@@ -1937,14 +2070,14 @@ export function ResidentLedger({
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="Cari nama warga atau blok (mis. B1 no 1, B1.1, Budi)..."
                 aria-label="Cari nama warga atau blok"
-                className="w-full h-10 pl-10 pr-9 text-sm bg-white border border-[#D4DDD6] rounded-xl text-[#111A15] placeholder:text-[#78897E] focus:border-[#166534] focus:outline-none transition-colors"
+                className="relative z-0 w-full h-10 pl-10 pr-9 text-sm bg-white border border-[#CFE0D4] rounded-xl text-[#111A15] placeholder:text-[#78897E] focus:border-[#166534]/70 focus:outline-none transition-colors"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Hapus pencarian"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#68796E] hover:text-[#111A15] rounded"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 z-20 p-1 text-[#68796E] hover:text-[#111A15] rounded"
                 >
                   <X className="w-4 h-4" />
                 </button>
