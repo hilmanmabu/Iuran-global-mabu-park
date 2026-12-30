@@ -1,9 +1,22 @@
-import { useEffect } from 'react';
-import { Check, ChevronLeft, ChevronRight, Clock, Minus, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  MessageCircle,
+  Minus,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   DuesProgram,
   ResidentPayment,
   STATUS_LABELS,
+  buildWhatsappPaymentConfirmationMessage,
+  buildWhatsappPaymentConfirmationUrl,
   formatDisplayBlok,
   formatRupiah,
   getPersenBayar,
@@ -33,6 +46,12 @@ export function ResidentDetailDrawer({
   onEditWarga,
   onDeleteWarga,
 }: ResidentDetailDrawerProps) {
+  const [copiedWa, setCopiedWa] = useState(false);
+
+  useEffect(() => {
+    setCopiedWa(false);
+  }, [warga?.id, program.id]);
+
   useEffect(() => {
     if (!warga) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -55,6 +74,24 @@ export function ResidentDetailDrawer({
 
   const persen = getPersenBayar(warga.totalIuran, program.targetPerRumah);
   const sisaIuran = Math.max(0, program.targetPerRumah - warga.totalIuran);
+  const hasContribution = warga.totalIuran > 0 || Boolean(warga.sumbanganBarang?.trim());
+  const waConfirmMessage = hasContribution
+    ? buildWhatsappPaymentConfirmationMessage(program, warga)
+    : '';
+  const waConfirmUrl = hasContribution
+    ? buildWhatsappPaymentConfirmationUrl(program, warga)
+    : '';
+
+  const handleCopyWa = async () => {
+    if (!waConfirmMessage) return;
+    try {
+      await navigator.clipboard.writeText(waConfirmMessage);
+      setCopiedWa(true);
+      window.setTimeout(() => setCopiedWa(false), 2000);
+    } catch {
+      setCopiedWa(false);
+    }
+  };
 
   return (
     <div
@@ -205,6 +242,53 @@ export function ResidentDetailDrawer({
                 </dd>
               </div>
             </dl>
+
+            {/* Balasan Konfirmasi WhatsApp (Khusus Pengurus untuk Warga yang Sudah Membayar / Berpartisipasi) */}
+            {canEdit && hasContribution && (
+              <div className="pt-4 border-t border-[#E6ECE7] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#141C17]">
+                    Balasan Konfirmasi WhatsApp
+                  </p>
+                  <span className="text-[11px] text-[#5A6B60]">Sesuai program</span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#F6FAF7] border border-[#D4E6D9] text-[11px] leading-relaxed text-[#24342B] whitespace-pre-line max-h-48 overflow-y-auto">
+                  {waConfirmMessage}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWa()}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                      copiedWa
+                        ? 'bg-[#EEF6F0] border-[#166534] text-[#166534]'
+                        : 'bg-white border-[#CED8D0] text-[#394A40] hover:bg-[#F3F6F4]'
+                    }`}
+                  >
+                    {copiedWa ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Salin Pesan</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={waConfirmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Kirim ke WA</span>
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

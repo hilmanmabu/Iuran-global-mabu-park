@@ -650,6 +650,104 @@ export function buildWhatsappIuranSummaryUrl(
   )}`;
 }
 
+export function buildWhatsappPaymentConfirmationMessage(
+  program: Pick<DuesProgram, 'nama' | 'targetPerRumah'>,
+  warga: Pick<
+    ResidentPayment,
+    'blokGroup' | 'nomorRumah' | 'rt' | 'nama' | 'totalIuran' | 'sumbanganBarang' | 'catatan' | 'partisipasi' | 'statusBayar'
+  >,
+): string {
+  const programName = program.nama.trim() || 'Iuran Warga Perumahan Mabu Park';
+  const programLower = programName.toLowerCase();
+  const isReligiousProgram =
+    /(mushol+a|masjid|kanopi|ramadh?an|qurban|idul|lebaran|infaq|wakaf|sedekah|pengajian|maulid|isra|zakat)/i.test(
+      programLower,
+    );
+  const isIndependenceOrEvent =
+    /(hut|17|kemerdekaan|agustus|lomba|karnaval|festival|acara|halal)/i.test(programLower);
+  const isInfrastructureOrClean =
+    /(kebersihan|keamanan|fogging|jalan|taman|saluran|got|pju|lampu|portal|cctv|kerja\s*bakti)/i.test(
+      programLower,
+    );
+
+  const hasRealNama = !isPlaceholderNama(warga.nama);
+  const blockLabel = `${formatWhatsappBlockLabel(warga)} (${warga.rt})`;
+  const barangText = warga.sumbanganBarang?.trim() || '';
+  const ketItems = [
+    ...(warga.partisipasi || []).map((p) => p.trim()).filter(Boolean),
+    ...(warga.catatan?.trim() ? [warga.catatan.trim()] : []),
+  ];
+  const ketText = ketItems.join(' · ');
+
+  const derivedStatus = deriveStatusBayar(
+    warga.totalIuran,
+    barangText,
+    program.targetPerRumah,
+  );
+  const statusLabel =
+    derivedStatus === 'lunas'
+      ? 'Lunas'
+      : derivedStatus === 'sebagian'
+        ? 'Sebagian'
+        : 'Belum Bayar';
+
+  const greetingName = hasRealNama ? ` Bapak/Ibu *${warga.nama.trim()}*` : '';
+  const detailLines: string[] = [];
+  if (hasRealNama) {
+    detailLines.push(`• Nama : *${warga.nama.trim()}*`);
+  }
+  detailLines.push(`• Blok : *${blockLabel}*`);
+  if (warga.totalIuran > 0) {
+    detailLines.push(`• Nominal : *${formatWhatsappNominal(warga.totalIuran)}*`);
+  }
+  if (barangText) {
+    detailLines.push(`• Barang : ${barangText}`);
+  }
+  if (ketText && (warga.totalIuran > 0 || hasRealNama)) {
+    detailLines.push(`• Metode/Ket. : ${ketText}`);
+  }
+  detailLines.push(`• Status : *${statusLabel}*`);
+
+  let closingParagraph: string;
+  if (isReligiousProgram) {
+    closingParagraph = `Jazakumullahu khairan katsiran atas partisipasi dan keikhlasannya dalam mendukung *${programName}*. Semoga menjadi amal jariyah yang berkah, dilipatgandakan pahalanya, serta dimudahkan rezekinya. Aamiin.`;
+  } else if (isIndependenceOrEvent) {
+    closingParagraph = `Terima kasih atas dukungan dan partisipasinya dalam memeriahkan *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga kegiatan berjalan lancar dan semakin mempererat kebersamaan warga.`;
+  } else if (isInfrastructureOrClean) {
+    closingParagraph = `Terima kasih atas kepedulian dan dukungan Bapak/Ibu demi kelancaran *${programName}* di lingkungan Perumahan Mabu Park RT. 09 – 10. Semoga lingkungan kita semakin nyaman, aman, dan berkah.`;
+  } else {
+    closingParagraph = `Terima kasih atas dukungan dan partisipasi Bapak/Ibu dalam *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga membawa manfaat dan kebaikan bagi kita semua.`;
+  }
+
+  const sections = [
+    `Assalamu'alaikum Wr. Wb.`,
+    `Terima kasih${greetingName}, konfirmasi pembayaran *${programName}* telah kami terima dan tercatat dengan rincian sebagai berikut:`,
+    '',
+    detailLines.join('\n'),
+    '',
+    closingParagraph,
+    '',
+    `Cek transparansi & catatan lengkap:`,
+    `https://iuranmabu.site`,
+    '',
+    `Wassalamu'alaikum Wr. Wb.`,
+  ];
+
+  return sections.join('\n');
+}
+
+export function buildWhatsappPaymentConfirmationUrl(
+  program: Pick<DuesProgram, 'nama' | 'targetPerRumah'>,
+  warga: Pick<
+    ResidentPayment,
+    'blokGroup' | 'nomorRumah' | 'rt' | 'nama' | 'totalIuran' | 'sumbanganBarang' | 'catatan' | 'partisipasi' | 'statusBayar'
+  >,
+): string {
+  return `https://wa.me/?text=${encodeURIComponent(
+    buildWhatsappPaymentConfirmationMessage(program, warga),
+  )}`;
+}
+
 export function getPersenBayar(totalIuran: number, targetPerRumah: number): number {
   if (targetPerRumah <= 0) return 0;
   return Math.min(100, Math.round((totalIuran / targetPerRumah) * 100));
