@@ -63,6 +63,7 @@ import {
   isDeletedSlotPayment,
   isPlaceholderNama,
   isValidPosterBgUrl,
+  MAX_POSTER_BG_DATA_URL_LEN,
   makeDeletedSlotDocId,
   makeExpenseDocId,
   makePaymentDocId,
@@ -988,10 +989,10 @@ export function useMabuParkData() {
       const cleanNama = input.nama.trim().slice(0, 100);
       const cleanPeriode = input.periode.trim().slice(0, 50);
       const cleanLabel = input.posterLabel.trim().slice(0, 80);
-      const cleanBgUrl = input.posterBgUrl.trim().slice(0, 2000);
+      const cleanBgUrl = input.posterBgUrl.trim().slice(0, MAX_POSTER_BG_DATA_URL_LEN);
       if (cleanNama.length < 2 || cleanPeriode.length < 2) return;
       if (!isValidPosterBgUrl(cleanBgUrl)) {
-        throw new Error('URL gambar background harus diawali https://, http://, atau /assets/.');
+        throw new Error('Gambar background tidak valid atau melebihi batas ukuran.');
       }
 
       const colName = getProgramCollection(programId);
@@ -1079,7 +1080,7 @@ export function useMabuParkData() {
           programPayload.posterTheme = draftData.posterTheme;
         }
         if (typeof draftData.posterBgUrl === 'string' && isValidPosterBgUrl(draftData.posterBgUrl)) {
-          programPayload.posterBgUrl = draftData.posterBgUrl.slice(0, 2000);
+          programPayload.posterBgUrl = draftData.posterBgUrl.slice(0, MAX_POSTER_BG_DATA_URL_LEN);
         }
 
         const createBatch = writeBatch(db);
@@ -1208,7 +1209,7 @@ export function useMabuParkData() {
           draftPayload.posterTheme = progData.posterTheme;
         }
         if (typeof progData.posterBgUrl === 'string' && isValidPosterBgUrl(progData.posterBgUrl)) {
-          draftPayload.posterBgUrl = progData.posterBgUrl.slice(0, 2000);
+          draftPayload.posterBgUrl = progData.posterBgUrl.slice(0, MAX_POSTER_BG_DATA_URL_LEN);
         }
 
         await setDoc(doc(db, 'adminDraftPrograms', programId), draftPayload);

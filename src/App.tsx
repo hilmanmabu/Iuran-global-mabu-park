@@ -683,12 +683,12 @@ export default function App() {
 
             {/* Officer Toolbar (Appears only after Ketua RT / Bendahara signs in) */}
             {isOfficer && (
-              <div className="p-4 sm:p-5 rounded-2xl bg-[#EEF6F0] border border-[#C3DEC8] flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#EEF6F0] border border-[#C3DEC8] flex flex-col gap-3.5">
                 <div className="flex items-start sm:items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-white border border-[#CDE2D1] flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-4.5 h-4.5 text-[#166534]" aria-hidden="true" />
                   </div>
-                  <div className="text-xs space-y-0.5">
+                  <div className="text-xs space-y-0.5 min-w-0">
                     <p className="font-semibold text-[#111A15]">
                       {currentOfficerName} ·{' '}
                       {isAdmin1 || role === 'admin' ? 'Ketua RT' : 'Bendahara'}
@@ -701,7 +701,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#D6E7DA]">
                   <button
                     type="button"
                     onClick={() => {
@@ -750,14 +750,6 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={signOutUser}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#4D5E53] hover:text-[#111A15] rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Keluar</span>
-                  </button>
                 </div>
               </div>
             )}
@@ -853,15 +845,15 @@ export default function App() {
 
       {/* Subtle Civic Footer */}
       <footer className="relative z-10 max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div className="pt-6 border-t border-[#DFE6E1] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#68796E]">
-          <div className="flex items-center gap-2.5">
+        <div className="pt-6 border-t border-[#DFE6E1] flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-xs text-[#68796E] text-center sm:text-left">
+          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-2.5">
             <img
               src={MABU_PARK_LOGO}
               alt="Logo Mabu Park"
               referrerPolicy="no-referrer"
-              className="w-6 h-6 rounded-full object-contain shrink-0"
+              className="w-8 h-8 sm:w-6 sm:h-6 rounded-full object-contain shrink-0"
             />
-            <p>
+            <p className="leading-relaxed">
               Warga Perumahan Mabu Park RT. 09 – 10 · Kalanganyar, Lebak ·{' '}
               {activeProgram.labelSingkat}
             </p>

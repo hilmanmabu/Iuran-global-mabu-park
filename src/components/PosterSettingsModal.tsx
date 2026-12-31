@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Check, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Image as ImageIcon, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import {
   DEFAULT_POSTER_LABEL,
   DuesProgram,
   MABU_PARK_LOGO,
+  MAX_POSTER_BG_DATA_URL_LEN,
   POSTER_THEME_OPTIONS,
   PosterThemeChoice,
   ProgramThemeKey,
@@ -12,6 +13,68 @@ import {
 } from '../data/wargaData';
 import { ProgramPosterInput } from '../hooks/useMabuParkData';
 import { renderUnbrokenText } from '../utils/formatText';
+
+async function compressPosterImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Pilih file gambar (JPG, PNG, atau WebP).');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Ukuran file asli terlalu besar (maksimal 15 MB).');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      el.src = objectUrl;
+    });
+
+    const attempts: Array<{ maxW: number; maxH: number; quality: number }> = [
+      { maxW: 1280, maxH: 800, quality: 0.78 },
+      { maxW: 1280, maxH: 800, quality: 0.66 },
+      { maxW: 1080, maxH: 680, quality: 0.6 },
+      { maxW: 960, maxH: 600, quality: 0.54 },
+      { maxW: 800, maxH: 500, quality: 0.48 },
+    ];
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Perangkat tidak mendukung pemrosesan gambar.');
+    }
+
+    for (const attempt of attempts) {
+      const ratio = Math.min(1, attempt.maxW / img.width, attempt.maxH / img.height);
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      canvas.width = w;
+      canvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+      if (dataUrl.length <= 200000 && isValidPosterBgUrl(dataUrl)) {
+        return dataUrl;
+      }
+    }
+
+    const fallbackUrl = canvas.toDataURL('image/jpeg', 0.4);
+    if (fallbackUrl.length <= MAX_POSTER_BG_DATA_URL_LEN && isValidPosterBgUrl(fallbackUrl)) {
+      return fallbackUrl;
+    }
+    throw new Error('Gambar masih terlalu besar setelah dikompres. Coba pilih foto lain.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function formatDataUrlSizeKb(raw: string): string | null {
+  if (!raw.startsWith('data:image/')) return null;
+  const base64Part = raw.split(',')[1] || '';
+  const bytes = Math.round((base64Part.length * 3) / 4);
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 const MONTH_OPTIONS = [
   'Januari',
@@ -50,9 +113,12 @@ export function PosterSettingsModal({
   const [nama, setNama] = useState('');
   const [posterTheme, setPosterTheme] = useState<PosterThemeChoice>('auto');
   const [posterBgUrl, setPosterBgUrl] = useState('');
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [customImgError, setCustomImgError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -61,6 +127,8 @@ export function PosterSettingsModal({
     setNama(program.nama || '');
     setPosterTheme(program.posterTheme || 'auto');
     setPosterBgUrl(program.posterBgUrl || '');
+    setUploadedFileName(null);
+    setUploadingImage(false);
     setCustomImgError(false);
     setError(null);
   }, [open, program]);
@@ -117,7 +185,7 @@ export function PosterSettingsModal({
       return;
     }
     if (!isValidPosterBgUrl(cleanBgUrl)) {
-      setError('URL gambar background harus diawali https://, http://, atau /assets/.');
+      setError('Gambar background tidak valid atau melebihi batas ukuran.');
       return;
     }
 
@@ -138,6 +206,25 @@ export function PosterSettingsModal({
     }
   };
 
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setUploadingImage(true);
+    try {
+      const compressed = await compressPosterImage(file);
+      setPosterBgUrl(compressed);
+      setUploadedFileName(file.name);
+      setCustomImgError(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memproses gambar.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const uploadedSizeLabel = formatDataUrlSizeKb(trimmedCustomUrl);
   const autoKey = getProgramTheme({ nama, posterTheme: 'auto' }).key;
 
   return (
@@ -220,7 +307,7 @@ export function PosterSettingsModal({
               </div>
               {trimmedCustomUrl && customImgError && (
                 <p className="text-[11px] text-[#B45309]">
-                  Gambar dari URL tersebut gagal dimuat, pratinjau memakai tema latar bawaan.
+                  Gambar kustom gagal dimuat, pratinjau memakai tema latar bawaan.
                 </p>
               )}
             </div>
@@ -333,6 +420,7 @@ export function PosterSettingsModal({
                       onClick={() => {
                         setPosterTheme(opt.key);
                         setPosterBgUrl('');
+                        setUploadedFileName(null);
                       }}
                       className={`group relative rounded-xl overflow-hidden border-2 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
                         isSelected && !trimmedCustomUrl
@@ -365,42 +453,88 @@ export function PosterSettingsModal({
               </div>
             </div>
 
-            {/* Optional Custom Background URL */}
-            <div className="space-y-1.5">
+            {/* Optional Direct Upload Background Image from Device */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
-                  htmlFor="poster-bg-url-input"
+                  htmlFor="poster-bg-file-input"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111A15]"
                 >
                   <ImageIcon className="w-3.5 h-3.5 text-[#166534]" />
-                  <span>URL Gambar Background Kustom (Opsional)</span>
+                  <span>Upload Gambar Background dari Perangkat (Opsional)</span>
                 </label>
                 {posterBgUrl && (
                   <button
                     type="button"
-                    onClick={() => setPosterBgUrl('')}
-                    className="text-[11px] font-medium text-[#B91C1C] hover:underline"
+                    onClick={() => {
+                      setPosterBgUrl('');
+                      setUploadedFileName(null);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B91C1C] hover:underline"
                   >
-                    Hapus URL
+                    <Trash2 className="w-3 h-3" />
+                    Hapus Gambar
                   </button>
                 )}
               </div>
+
               <input
-                id="poster-bg-url-input"
-                type="text"
-                maxLength={2000}
-                value={posterBgUrl}
-                onChange={(e) => setPosterBgUrl(e.target.value)}
-                placeholder="https://contoh.com/foto-latar.jpg atau /assets/..."
-                className={`w-full px-3 py-2 text-xs font-mono bg-white border rounded-xl outline-none focus:ring-2 ${
-                  trimmedCustomUrl && !customUrlValid
-                    ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]/15'
-                    : 'border-[#CED8D0] focus:border-[#166534] focus:ring-[#166534]/15'
-                }`}
+                ref={fileInputRef}
+                id="poster-bg-file-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/*"
+                onChange={(e) => void handleFileChange(e)}
+                className="sr-only"
               />
+
+              {trimmedCustomUrl && customUrlValid && !customImgError ? (
+                <div className="flex items-center gap-3 p-2.5 rounded-xl border border-[#C6DACA] bg-[#F4FAF6]">
+                  <img
+                    src={trimmedCustomUrl}
+                    alt="Pratinjau gambar background kustom"
+                    className="w-20 h-14 rounded-lg object-cover border border-[#DCE5DE] shrink-0 bg-white"
+                  />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-xs font-semibold text-[#111A15] truncate">
+                      {uploadedFileName || 'Gambar background kustom tersimpan'}
+                    </p>
+                    <p className="text-[11px] text-[#4D5E53]">
+                      {uploadedSizeLabel
+                        ? `Siap disimpan · ${uploadedSizeLabel} (terkompres otomatis)`
+                        : 'Gambar kustom aktif'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uploadingImage || saving}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#166534] bg-white border border-[#C6DACA] hover:bg-[#EAF5EE] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Ganti</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={uploadingImage || saving}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full px-4 py-5 rounded-xl border-2 border-dashed border-[#C6D8CB] hover:border-[#166534] bg-[#FAFBF9] hover:bg-[#F2F8F4] transition-colors flex flex-col items-center justify-center gap-1.5 text-center disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                >
+                  <span className="w-9 h-9 rounded-full bg-white border border-[#DCE5DE] flex items-center justify-center text-[#166534] shadow-xs">
+                    <Upload className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-[#111A15]">
+                    {uploadingImage ? 'Memproses & mengompres gambar…' : 'Pilih Gambar dari Perangkat'}
+                  </span>
+                  <span className="text-[11px] text-[#5A6B60]">
+                    Mendukung JPG, PNG, atau WebP · Dikompres otomatis agar ringan
+                  </span>
+                </button>
+              )}
+
               <p className="text-[11px] text-[#5A6B60]">
-                Kosongkan untuk memakai background tema pilihan di atas. Mendukung tautan{' '}
-                <code className="text-[10px] bg-[#F2F6F3] px-1 py-0.5 rounded">https://</code>.
+                Kosongkan untuk memakai background tema pilihan di atas.
               </p>
             </div>
 

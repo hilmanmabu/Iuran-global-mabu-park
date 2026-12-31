@@ -629,10 +629,18 @@ export const POSTER_THEME_META: Record<ProgramThemeKey, { label: string; eyebrow
   general: { label: 'Program Warga', eyebrowColor: '#15803D' },
 };
 
+export const MAX_POSTER_BG_DATA_URL_LEN = 240000;
+
 export function isValidPosterBgUrl(raw: string): boolean {
   const clean = raw.trim();
   if (!clean) return true;
-  return clean.length <= 2000 && /^(https?:\/\/|\/assets\/).+/.test(clean);
+  if (clean.length <= 2000 && /^(https?:\/\/|\/assets\/).+/.test(clean)) {
+    return true;
+  }
+  return (
+    clean.length <= MAX_POSTER_BG_DATA_URL_LEN &&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(clean)
+  );
 }
 
 export interface ProgramTheme {

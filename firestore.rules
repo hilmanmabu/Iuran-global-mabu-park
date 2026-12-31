@@ -111,7 +111,14 @@ service cloud.firestore {
         && isBoundedStringList(data.daftarPeran, 10)
         && (!('posterLabel' in data) || (data.posterLabel is string && data.posterLabel.size() <= 80))
         && (!('posterTheme' in data) || (data.posterTheme is string && data.posterTheme in ['auto', 'mushola', 'religious', 'event', 'environment', 'general']))
-        && (!('posterBgUrl' in data) || (data.posterBgUrl is string && data.posterBgUrl.size() <= 2000 && (data.posterBgUrl == '' || data.posterBgUrl.matches('^(https?://|/assets/).+'))))
+        && (!('posterBgUrl' in data) || (
+          data.posterBgUrl is string
+          && (
+            data.posterBgUrl == ''
+            || (data.posterBgUrl.size() <= 2000 && data.posterBgUrl.matches('^(https?://|/assets/).+'))
+            || (data.posterBgUrl.size() <= 240000 && data.posterBgUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+          )
+        ))
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.updatedBy is string && data.updatedBy == request.auth.uid
         && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80

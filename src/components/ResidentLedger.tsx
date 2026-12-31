@@ -2493,9 +2493,6 @@ export function ResidentLedger({
                   />
                 )}
                 <div className="px-3.5 py-3 bg-[#F8FAF8] border-t border-[#DFE6E1] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#4D5E53] tabular-nums">
-                  <span className="font-mono font-bold text-[#111A15] whitespace-nowrap">
-                    {formatRupiah(subtotalIuran)}
-                  </span>
                   {jumlahBarang > 0 && (
                     <span className="text-[#166534] font-semibold whitespace-nowrap">
                       {jumlahBarang} barang
@@ -2730,10 +2727,7 @@ export function ResidentLedger({
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-[#DFE6E1] bg-[#F8FAF8] text-xs font-medium text-[#4D5E53]">
-                    <td colSpan={3} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5" />
-                    <td className="py-3 px-2 md:py-3.5 md:px-3 text-left font-mono text-xs md:text-sm font-semibold tabular-nums text-[#111A15] whitespace-nowrap">
-                      {formatRupiah(subtotalIuran)}
-                    </td>
+                    <td colSpan={4} className="py-3 pl-4 pr-2 md:py-3.5 md:pl-5" />
                     <td className="py-3 px-2 md:py-3.5 md:px-3 font-medium text-[#166534] tabular-nums whitespace-nowrap">
                       {jumlahBarang > 0 ? `${jumlahBarang} barang` : '—'}
                     </td>

@@ -158,9 +158,9 @@
         "posterBgUrl": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 2000,
-          "pattern": "^(|(https?://|/assets/).+)$",
-          "description": "Optional custom background image URL (https/http or local /assets/ path) for the program poster."
+          "maxLength": 240000,
+          "pattern": "^(|(https?://|/assets/).+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$",
+          "description": "Optional custom poster background as a compressed uploaded image data URL (jpeg/png/webp, max 240000 chars) or http(s)/local /assets/ URL (max 2000 chars)."
         },
         "createdBy": {
           "type": "string",
