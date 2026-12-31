@@ -47,6 +47,7 @@ import {
   PLACEHOLDER_NAMA_SENTINEL,
   PaymentMethodRecord,
   PaymentMethodType,
+  PosterThemeChoice,
   ProgramExpense,
   PublicSettings,
   ResidentPayment,
@@ -61,6 +62,7 @@ import {
   getDeletedDefaultBlockSlots,
   isDeletedSlotPayment,
   isPlaceholderNama,
+  isValidPosterBgUrl,
   makeDeletedSlotDocId,
   makeExpenseDocId,
   makePaymentDocId,
@@ -76,6 +78,14 @@ export interface ProgramInput {
   deskripsi: string;
   targetPerRumah: number;
   daftarPeran: string[];
+}
+
+export interface ProgramPosterInput {
+  nama: string;
+  posterLabel: string;
+  periode: string;
+  posterTheme: PosterThemeChoice;
+  posterBgUrl: string;
 }
 
 export interface PaymentInput {
@@ -319,9 +329,17 @@ export function useMabuParkData() {
       doc(db, 'programs', activeProgramId),
       (snap) => {
         if (snap.exists()) {
+          const data = snap.data() as Omit<DuesProgram, 'id'>;
+          const cleanDeskripsi =
+            /Dana bersama warga Perumahan Mabu Park RT\.?\s*09\s*[–-]\s*10 untuk lomba warga, dekorasi blok, dan malam tasyakuran/i.test(
+              data.deskripsi || '',
+            )
+              ? ''
+              : data.deskripsi || '';
           setActiveProgramDoc({
             id: snap.id,
-            ...(snap.data() as Omit<DuesProgram, 'id'>),
+            ...data,
+            deskripsi: cleanDeskripsi,
           });
         } else {
           setActiveProgramDoc(null);
@@ -411,10 +429,20 @@ export function useMabuParkData() {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<DuesProgram, 'id'>),
-        }));
+        const list = snap.docs.map((d) => {
+          const data = d.data() as Omit<DuesProgram, 'id'>;
+          const cleanDeskripsi =
+            /Dana bersama warga Perumahan Mabu Park RT\.?\s*09\s*[–-]\s*10 untuk lomba warga, dekorasi blok, dan malam tasyakuran/i.test(
+              data.deskripsi || '',
+            )
+              ? ''
+              : data.deskripsi || '';
+          return {
+            id: d.id,
+            ...data,
+            deskripsi: cleanDeskripsi,
+          };
+        });
         list.sort((a, b) => {
           const tA = a.createdAt?.toMillis?.() ?? 0;
           const tB = b.createdAt?.toMillis?.() ?? 0;
@@ -870,6 +898,38 @@ export function useMabuParkData() {
       }
     },
     [user, isAdmin, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded],
+  );
+
+  const updateProgramPoster = useCallback(
+    async (programId: string, input: ProgramPosterInput) => {
+      if (!user || !isAdmin) return;
+      const cleanNama = input.nama.trim().slice(0, 100);
+      const cleanPeriode = input.periode.trim().slice(0, 50);
+      const cleanLabel = input.posterLabel.trim().slice(0, 80);
+      const cleanBgUrl = input.posterBgUrl.trim().slice(0, 2000);
+      if (cleanNama.length < 2 || cleanPeriode.length < 2) return;
+      if (!isValidPosterBgUrl(cleanBgUrl)) {
+        throw new Error('URL gambar background harus diawali https://, http://, atau /assets/.');
+      }
+
+      const path = `programs/${programId}`;
+      try {
+        await ensureDatabaseSeeded();
+        await updateDoc(doc(db, 'programs', programId), {
+          nama: cleanNama,
+          periode: cleanPeriode,
+          posterLabel: cleanLabel,
+          posterTheme: input.posterTheme,
+          posterBgUrl: cleanBgUrl,
+          updatedBy: user.uid,
+          updatedByName: currentOfficerName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    },
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
   );
 
   const setActiveProgram = useCallback(
@@ -1578,6 +1638,7 @@ export function useMabuParkData() {
     createProgram,
     updateProgram,
     updateProgramTitle,
+    updateProgramPoster,
     setActiveProgram,
     deleteProgram,
     savePayment,

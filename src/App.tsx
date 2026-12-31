@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderKanban,
   Home,
+  Image as ImageIcon,
   LogIn,
   LogOut,
   MapPin,
@@ -18,6 +19,7 @@ import { LoginModal } from './components/LoginModal';
 import { OfficerManagementModal, OfficerModalTab } from './components/OfficerManagementModal';
 import { PaymentFormModal } from './components/PaymentFormModal';
 import { PaymentMethodsModal } from './components/PaymentMethodsModal';
+import { PosterSettingsModal } from './components/PosterSettingsModal';
 import { ProgramInfoModal } from './components/ProgramInfoModal';
 import { ResidentDetailDrawer } from './components/ResidentDetailDrawer';
 import {
@@ -28,9 +30,11 @@ import {
 } from './components/ResidentLedger';
 import { SummaryStrip } from './components/SummaryStrip';
 import {
+  DEFAULT_POSTER_LABEL,
   MABU_PARK_LOGO,
   MABU_PARK_MUSHOLA_PREVIEW,
   MABU_PARK_QRIS_MUKHOLIS,
+  ProgramThemeKey,
   ResidentPayment,
   RtZone,
   StatusFilter,
@@ -39,13 +43,18 @@ import {
   formatDisplayBlok,
   getDuplicateBlokKeys,
   getNormalizedBlokKey,
+  getProgramTheme,
   isPlaceholderNama,
   isSudahBayar,
+  isValidPosterBgUrl,
   parseBlokInput,
 } from './data/wargaData';
 import { useMabuParkData } from './hooks/useMabuParkData';
 import { renderUnbrokenText } from './utils/formatText';
 import mabuParkBackdrop from './assets/images/mabu_park_backdrop_1798061949386.jpg';
+import posterKeagamaan from './assets/images/poster_keagamaan_1798739523381.jpg';
+import posterHutRi from './assets/images/poster_hut_ri_1798739522442.jpg';
+import posterLingkungan from './assets/images/poster_lingkungan_1798739523219.jpg';
 
 type SectionId = 'ringkasan' | 'daftar-warga' | 'peta-blok';
 
@@ -78,6 +87,7 @@ export default function App() {
     createProgram,
     updateProgram,
     updateProgramTitle,
+    updateProgramPoster,
     setActiveProgram,
     deleteProgram,
     savePayment,
@@ -122,6 +132,12 @@ export default function App() {
   const [paymentMethodsModalOpen, setPaymentMethodsModalOpen] = useState(false);
   const [blockAuditModalOpen, setBlockAuditModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [posterModalOpen, setPosterModalOpen] = useState(false);
+  const [posterCustomBgFailed, setPosterCustomBgFailed] = useState(false);
+
+  useEffect(() => {
+    setPosterCustomBgFailed(false);
+  }, [activeProgram.posterBgUrl, activeProgram.id]);
 
   useEffect(() => {
     if (!titleFocused) {
@@ -294,8 +310,30 @@ export default function App() {
     setPublicProgramInfoOpen(true);
   };
 
+  const programTheme = getProgramTheme(activeProgram);
+  const themeBackdrops: Record<ProgramThemeKey, string> = useMemo(
+    () => ({
+      mushola: MABU_PARK_MUSHOLA_PREVIEW,
+      religious: posterKeagamaan,
+      event: posterHutRi,
+      environment: posterLingkungan,
+      general: mabuParkBackdrop,
+    }),
+    [],
+  );
+  const customPosterBg = (activeProgram.posterBgUrl || '').trim();
+  const posterBackdropSrc =
+    customPosterBg && isValidPosterBgUrl(customPosterBg) && !posterCustomBgFailed
+      ? customPosterBg
+      : themeBackdrops[programTheme.key];
+  const posterLabelText = activeProgram.posterLabel?.trim() || DEFAULT_POSTER_LABEL;
+  const posterPeriodText = activeProgram.periode?.trim() || '';
+
   return (
-    <div className="relative min-h-screen w-full max-w-full overflow-x-clip flex flex-col mabu-bg-canvas text-[#111A15] pb-24">
+    <div
+      data-program-theme={programTheme.key}
+      className="relative min-h-screen w-full max-w-full overflow-x-clip flex flex-col mabu-bg-canvas text-[#111A15] pb-24"
+    >
       {/* Layered Mabu Park Botanical & Architectural Background */}
       <div
         aria-hidden="true"
@@ -303,7 +341,8 @@ export default function App() {
       >
         {/* Subtle Architectural Estate Contour Lines */}
         <svg
-          className="absolute inset-0 w-full h-full text-[#166534] opacity-[0.055]"
+          className="absolute inset-0 w-full h-full opacity-[0.055]"
+          style={{ color: 'var(--mabu-contour, #166534)' }}
           viewBox="0 0 1440 900"
           fill="none"
           preserveAspectRatio="xMidYMid slice"
@@ -328,9 +367,15 @@ export default function App() {
           <circle cx="110" cy="520" r="145" stroke="currentColor" strokeWidth="0.85" strokeDasharray="3 6" />
         </svg>
 
-        {/* Soft Ambient Botanical Glows */}
-        <div className="absolute -bottom-32 -left-24 w-[360px] h-[360px] rounded-full bg-[#166534]/[0.06] blur-3xl" />
-        <div className="absolute top-[42%] -right-28 w-[340px] h-[340px] rounded-full bg-[#D4A64A]/[0.06] blur-3xl" />
+        {/* Soft Ambient Theme Glows */}
+        <div
+          className="absolute -bottom-32 -left-24 w-[360px] h-[360px] rounded-full blur-3xl"
+          style={{ backgroundColor: 'var(--mabu-glow-top, rgba(22, 101, 52, 0.06))' }}
+        />
+        <div
+          className="absolute top-[42%] -right-28 w-[340px] h-[340px] rounded-full blur-3xl"
+          style={{ backgroundColor: 'var(--mabu-glow-1, rgba(212, 166, 74, 0.06))' }}
+        />
       </div>
 
       {/* Scenic Mabu Park Watercolor Horizon Backdrop Behind Header */}
@@ -345,89 +390,153 @@ export default function App() {
           className="w-full h-full object-cover object-center opacity-75 sm:opacity-80 scale-[1.01]"
         />
         {/* Soft center readability veil so header title and logo stay razor-sharp */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_58%_68%_at_50%_38%,_rgba(242,246,243,0.78)_0%,_rgba(242,246,243,0.34)_56%,_rgba(242,246,243,0.06)_100%)]" />
+        <div className="mabu-header-veil absolute inset-0" />
         {/* Seamless fade into page canvas */}
-        <div className="absolute inset-x-0 bottom-0 h-44 sm:h-52 bg-gradient-to-b from-transparent via-[#F2F6F3]/75 to-[#F2F6F3]" />
+        <div className="mabu-header-fade absolute inset-x-0 bottom-0 h-44 sm:h-52" />
       </div>
 
       {/* Main Content — Directly Displays Ongoing Program */}
-      <main className="relative z-10 flex-1 min-w-0 max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-8 space-y-7 sm:space-y-8">
+      <main className="relative z-10 flex-1 min-w-0 max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-8 space-y-7 sm:space-y-8">
         {/* Loading Skeleton */}
         {isLoadingPublic ? (
           <div className="space-y-6 animate-pulse">
-            <div className="h-28 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
+            <div className="h-56 bg-white/90 border border-[#DFE6E1] rounded-3xl" />
             <div className="h-72 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
             <div className="h-44 bg-white/90 border border-[#DFE6E1] rounded-2xl" />
           </div>
         ) : (
           <>
-            {/* 1. Teratas: Judul Program Berjalan */}
-            <header className="min-w-0 w-full flex flex-col items-center text-center gap-3.5 sm:gap-4">
+            {/* 1. Teratas: Poster 3D Program Berjalan (Background & Tema Otomatis Sesuai Acara) */}
+            <header
+              data-poster-theme={programTheme.key}
+              className="mabu-poster-card min-w-0 w-full"
+            >
+              {/* Theme Poster Background Image */}
               <img
-                src={MABU_PARK_LOGO}
-                alt="Logo Warga Perumahan Mabu Park RT. 09 - 10"
+                src={posterBackdropSrc}
+                alt={`Latar poster ${activeProgram.nama}`}
                 referrerPolicy="no-referrer"
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-contain shrink-0 bg-white/90 p-1 ring-2 ring-white shadow-[0_6px_20px_-6px_rgba(22,101,52,0.22)]"
+                onError={() => {
+                  if (customPosterBg) setPosterCustomBgFailed(true);
+                }}
+                className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center scale-[1.015]"
+              />
+              {/* Theme Contrast & Atmosphere Scrim */}
+              <div
+                aria-hidden="true"
+                className="mabu-poster-overlay pointer-events-none absolute inset-0"
+              />
+              {/* Subtle Inner Ornamental Hairline Frame */}
+              <div
+                aria-hidden="true"
+                className="mabu-poster-inner-frame pointer-events-none absolute inset-2.5 sm:inset-3.5 rounded-[1.1rem]"
               />
 
-              <div className="space-y-1.5 min-w-0 w-full max-w-3xl">
-                <div className="flex flex-wrap items-center justify-center text-xs font-semibold text-[#15803D]">
-                  <span>Perumahan Mabu Park RT. 09 – 10</span>
-                </div>
-                {isAdmin && titleFocused ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    maxLength={100}
-                    aria-label="Edit judul program berjalan"
-                    value={titleDraft}
-                    onChange={(e) => setTitleDraft(e.target.value)}
-                    onBlur={() => {
-                      setTitleFocused(false);
-                      if (titleCancelRef.current) {
-                        titleCancelRef.current = false;
+              {/* Subtle Admin Button to Edit Poster Label, Period & Background Anytime */}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setPosterModalOpen(true)}
+                  className="absolute top-3.5 right-3.5 sm:top-5 sm:right-5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold text-white bg-[#111A15]/55 hover:bg-[#111A15]/75 backdrop-blur-md border border-white/40 shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  title="Ubah teks atas, bulan & tahun, serta background poster"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ubah Poster</span>
+                </button>
+              )}
+
+              {/* Poster Foreground Content (Every Text Rendered in Crisp 3D) */}
+              <div className="relative z-10 px-5 sm:px-10 lg:px-14 py-8 sm:py-11 lg:py-12 flex flex-col items-center text-center gap-3.5 sm:gap-4">
+                <img
+                  src={MABU_PARK_LOGO}
+                  alt="Logo Warga Perumahan Mabu Park RT. 09 - 10"
+                  referrerPolicy="no-referrer"
+                  className="mabu-poster-logo-3d w-20 h-20 sm:w-24 sm:h-24 rounded-full object-contain shrink-0 bg-white/95 p-1 ring-2 ring-white"
+                />
+
+                <div className="space-y-3 min-w-0 w-full max-w-4xl flex flex-col items-center">
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => setPosterModalOpen(true)}
+                      title="Klik untuk ubah teks atas, bulan & tahun, atau background poster"
+                      className="mabu-poster-eyebrow-3d inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-wide hover:brightness-110 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <span>{posterLabelText}</span>
+                      {posterPeriodText && (
+                        <>
+                          <span aria-hidden="true" className="opacity-70">&middot;</span>
+                          <span>{posterPeriodText}</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="mabu-poster-eyebrow-3d inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-wide">
+                      <span>{posterLabelText}</span>
+                      {posterPeriodText && (
+                        <>
+                          <span aria-hidden="true" className="opacity-70">&middot;</span>
+                          <span>{posterPeriodText}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {isAdmin && titleFocused ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={100}
+                      aria-label="Edit judul program berjalan"
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onBlur={() => {
+                        setTitleFocused(false);
+                        if (titleCancelRef.current) {
+                          titleCancelRef.current = false;
+                          setTitleDraft(activeProgram.nama);
+                          return;
+                        }
+                        const clean = titleDraft.trim();
+                        if (clean.length >= 2 && clean !== activeProgram.nama) {
+                          void updateProgramTitle(activeProgram.id, clean);
+                        } else {
+                          setTitleDraft(activeProgram.nama);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          titleCancelRef.current = true;
+                          setTitleDraft(activeProgram.nama);
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      className="w-full max-w-3xl text-center text-2xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight text-[#111A15] bg-white/95 border-2 border-[#166534] ring-4 ring-white/40 focus:outline-none rounded-xl px-3 py-1.5 shadow-lg transition-colors"
+                    />
+                  ) : isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => {
                         setTitleDraft(activeProgram.nama);
-                        return;
-                      }
-                      const clean = titleDraft.trim();
-                      if (clean.length >= 2 && clean !== activeProgram.nama) {
-                        void updateProgramTitle(activeProgram.id, clean);
-                      } else {
-                        setTitleDraft(activeProgram.nama);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        titleCancelRef.current = true;
-                        setTitleDraft(activeProgram.nama);
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    className="w-full text-center text-2xl sm:text-4xl font-bold tracking-tight text-[#111A15] bg-white border border-[#166534] ring-2 ring-[#166534]/15 focus:outline-none rounded-xl px-2 py-1 transition-colors"
-                  />
-                ) : isAdmin ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTitleDraft(activeProgram.nama);
-                      setTitleFocused(true);
-                    }}
-                    title="Klik untuk edit judul program berjalan"
-                    className="w-full rounded-xl px-2 py-1 border border-transparent hover:border-[#C8D6CC] hover:bg-white/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
-                  >
-                    <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-tight text-[#111A15] text-balance">
+                        setTitleFocused(true);
+                      }}
+                      title="Klik untuk edit judul program berjalan"
+                      className="w-full rounded-xl px-2 py-1 border border-transparent hover:border-white/50 hover:bg-white/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <h1 className="mabu-poster-title-3d text-[26px] sm:text-4xl lg:text-[46px] font-extrabold leading-[1.16] text-balance">
+                        {renderUnbrokenText(activeProgram.nama)}
+                      </h1>
+                    </button>
+                  ) : (
+                    <h1 className="mabu-poster-title-3d text-[26px] sm:text-4xl lg:text-[46px] font-extrabold leading-[1.16] text-balance">
                       {renderUnbrokenText(activeProgram.nama)}
                     </h1>
-                  </button>
-                ) : (
-                  <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-tight text-[#111A15] text-balance">
-                    {renderUnbrokenText(activeProgram.nama)}
-                  </h1>
-                )}
+                  )}
+                </div>
               </div>
             </header>
 
@@ -622,33 +731,35 @@ export default function App() {
               </div>
             </section>
 
-            {/* Contoh Hasil Bangunan Mushola Al-Ikhlas */}
-            <section
-              aria-labelledby="contoh-bangunan-heading"
-              className="mabu-surface rounded-2xl overflow-hidden w-full min-w-0 p-5 sm:p-7 space-y-4"
-            >
-              <div className="text-center space-y-1">
-                <p className="text-xs font-semibold text-[#6B4A10]">Gambaran Rencana</p>
-                <h2
-                  id="contoh-bangunan-heading"
-                  className="text-lg sm:text-xl font-bold tracking-tight text-[#111A15]"
-                >
-                  {renderUnbrokenText('Contoh Hasil Bangunan Mushola Al-Ikhlas')}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#5A6B60] max-w-2xl mx-auto">
-                  {renderUnbrokenText(
-                    'Ilustrasi rencana perluasan lantai keramik dan pembangunan kanopi Mushola Al-Ikhlas, Perumahan Mabu Park.',
-                  )}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#DCE5DE] bg-[#F4F7F5] overflow-hidden">
-                <img
-                  src={MABU_PARK_MUSHOLA_PREVIEW}
-                  alt="Contoh rencana hasil bangunan perluasan dan kanopi Mushola Al-Ikhlas Perumahan Mabu Park"
-                  className="w-full h-auto object-cover"
-                />
-              </div>
-            </section>
+            {/* Contoh Hasil Bangunan Mushola Al-Ikhlas (tampil khusus program Mushola) */}
+            {programTheme.showMusholaPreview && (
+              <section
+                aria-labelledby="contoh-bangunan-heading"
+                className="mabu-surface rounded-2xl overflow-hidden w-full min-w-0 p-5 sm:p-7 space-y-4"
+              >
+                <div className="text-center space-y-1">
+                  <p className="text-xs font-semibold text-[#6B4A10]">Gambaran Rencana</p>
+                  <h2
+                    id="contoh-bangunan-heading"
+                    className="text-lg sm:text-xl font-bold tracking-tight text-[#111A15]"
+                  >
+                    {renderUnbrokenText('Contoh Hasil Bangunan Mushola Al-Ikhlas')}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#5A6B60] max-w-2xl mx-auto">
+                    {renderUnbrokenText(
+                      'Ilustrasi rencana perluasan lantai keramik dan pembangunan kanopi Mushola Al-Ikhlas, Perumahan Mabu Park.',
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#DCE5DE] bg-[#F4F7F5] overflow-hidden">
+                  <img
+                    src={MABU_PARK_MUSHOLA_PREVIEW}
+                    alt="Contoh rencana hasil bangunan perluasan dan kanopi Mushola Al-Ikhlas Perumahan Mabu Park"
+                    className="w-full h-auto object-cover"
+                  />
+                </div>
+              </section>
+            )}
 
             {/* 4. Keempat: Denah & Direktori Blok Mabu Park */}
             <BlockMap
@@ -929,6 +1040,17 @@ export default function App() {
             setEditingPayment(null);
             setPaymentModalOpen(true);
           }}
+        />
+      )}
+
+      {/* Poster Customization Modal (Admin Only: Teks Atas, Bulan & Tahun, Judul, Background & Tema) */}
+      {isAdmin && (
+        <PosterSettingsModal
+          open={posterModalOpen}
+          program={activeProgram}
+          themeBackdrops={themeBackdrops}
+          onClose={() => setPosterModalOpen(false)}
+          onSave={updateProgramPoster}
         />
       )}
 

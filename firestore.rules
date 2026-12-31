@@ -100,7 +100,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
-          'daftarPeran', 'createdBy', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+          'daftarPeran', 'posterLabel', 'posterTheme', 'posterBgUrl',
+          'createdBy', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
         ])
         && data.nama is string && data.nama.size() >= 2 && data.nama.size() <= 100
         && data.labelSingkat is string && data.labelSingkat.size() >= 2 && data.labelSingkat.size() <= 40
@@ -108,6 +109,9 @@ service cloud.firestore {
         && data.deskripsi is string && data.deskripsi.size() <= 400
         && data.targetPerRumah is number && data.targetPerRumah >= 0 && data.targetPerRumah <= 100000000
         && isBoundedStringList(data.daftarPeran, 10)
+        && (!('posterLabel' in data) || (data.posterLabel is string && data.posterLabel.size() <= 80))
+        && (!('posterTheme' in data) || (data.posterTheme is string && data.posterTheme in ['auto', 'mushola', 'religious', 'event', 'environment', 'general']))
+        && (!('posterBgUrl' in data) || (data.posterBgUrl is string && data.posterBgUrl.size() <= 2000 && (data.posterBgUrl == '' || data.posterBgUrl.matches('^(https?://|/assets/).+'))))
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.updatedBy is string && data.updatedBy == request.auth.uid
         && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
@@ -261,7 +265,8 @@ service cloud.firestore {
         && isAdmin()
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
-          'daftarPeran', 'updatedBy', 'updatedByName', 'updatedAt'
+          'daftarPeran', 'posterLabel', 'posterTheme', 'posterBgUrl',
+          'updatedBy', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser()
         && isValidId(programId)

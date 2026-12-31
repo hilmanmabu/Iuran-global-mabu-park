@@ -342,6 +342,9 @@ export interface DuesProgram {
   deskripsi: string;
   targetPerRumah: number;
   daftarPeran: string[];
+  posterLabel?: string;
+  posterTheme?: PosterThemeChoice;
+  posterBgUrl?: string;
   createdBy: string;
   updatedBy: string;
   updatedByName: string;
@@ -401,8 +404,7 @@ export const INITIAL_SEED_PROGRAM = {
   nama: 'Iuran 17-an (HUT RI)',
   labelSingkat: 'Iuran 17-an',
   periode: 'Agustus 2026',
-  deskripsi:
-    'Dana bersama warga Perumahan Mabu Park RT. 09 – 10 untuk lomba warga, dekorasi blok, dan malam tasyakuran 17 Agustus.',
+  deskripsi: '',
   targetPerRumah: 150000,
   daftarPeran: ['Panitia Lomba', 'Dekorasi', 'Konsumsi', 'Dokumentasi', 'Kebersihan'],
 };
@@ -600,6 +602,140 @@ export function formatWhatsappNominal(amount: number): string {
   return `Rp. ${rounded.toLocaleString('id-ID')}`;
 }
 
+export type ProgramThemeKey = 'mushola' | 'religious' | 'event' | 'environment' | 'general';
+export type PosterThemeChoice = 'auto' | ProgramThemeKey;
+
+export const DEFAULT_POSTER_LABEL = 'Warga Perumahan Mabu Park';
+
+export const POSTER_THEME_OPTIONS: ReadonlyArray<{
+  key: PosterThemeChoice;
+  label: string;
+  shortDesc: string;
+}> = [
+  { key: 'auto', label: 'Otomatis', shortDesc: 'Ikuti judul program' },
+  { key: 'mushola', label: 'Mushola', shortDesc: 'Foto Mushola Al-Ikhlas' },
+  { key: 'religious', label: 'Keagamaan', shortDesc: 'Nuansa hijau & emas' },
+  { key: 'event', label: '17-an / Acara', shortDesc: 'Merah putih meriah' },
+  { key: 'environment', label: 'Lingkungan', shortDesc: 'Taman & langit biru' },
+  { key: 'general', label: 'Umum', shortDesc: 'Cat air Mabu Park' },
+];
+
+export const POSTER_THEME_META: Record<ProgramThemeKey, { label: string; eyebrowColor: string }> = {
+  mushola: { label: 'Sarana Ibadah & Mushola', eyebrowColor: '#15803D' },
+  religious: { label: 'Kegiatan Keagamaan', eyebrowColor: '#0F766E' },
+  event: { label: 'Acara & Perayaan Warga', eyebrowColor: '#B91C1C' },
+  environment: { label: 'Lingkungan & Fasilitas', eyebrowColor: '#1D4ED8' },
+  general: { label: 'Program Warga', eyebrowColor: '#15803D' },
+};
+
+export function isValidPosterBgUrl(raw: string): boolean {
+  const clean = raw.trim();
+  if (!clean) return true;
+  return clean.length <= 2000 && /^(https?:\/\/|\/assets\/).+/.test(clean);
+}
+
+export interface ProgramTheme {
+  key: ProgramThemeKey;
+  label: string;
+  eyebrowColor: string;
+  isMusholaProgram: boolean;
+  showProposalPdf: boolean;
+  showMusholaPreview: boolean;
+  waClosingSummary: (programName: string) => string;
+  waClosingConfirmation: (programName: string) => string;
+}
+
+function getAutoProgramTheme(program: Pick<DuesProgram, 'nama'>): ProgramTheme {
+  const lower = (program.nama || '').trim().toLowerCase();
+
+  if (/(mushol+a|masjid|kanopi)/i.test(lower)) {
+    return {
+      key: 'mushola',
+      label: POSTER_THEME_META.mushola.label,
+      eyebrowColor: POSTER_THEME_META.mushola.eyebrowColor,
+      isMusholaProgram: true,
+      showProposalPdf: true,
+      showMusholaPreview: true,
+      waClosingSummary: () =>
+        `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10. Semoga menjadi amal jariyah yang berkah dan bermanfaat bagi kita semua. Aamiin.`,
+      waClosingConfirmation: (programName) =>
+        `Jazakumullahu khairan katsiran atas partisipasi dan keikhlasannya dalam mendukung *${programName}*. Semoga menjadi amal jariyah yang berkah, dilipatgandakan pahalanya, serta dimudahkan rezekinya. Aamiin.`,
+    };
+  }
+
+  if (/(ramadh?an|bukber|buka\s*bersama|qurban|idul|lebaran|infaq|wakaf|sedekah|pengajian|maulid|isra|zakat)/i.test(lower)) {
+    return {
+      key: 'religious',
+      label: POSTER_THEME_META.religious.label,
+      eyebrowColor: POSTER_THEME_META.religious.eyebrowColor,
+      isMusholaProgram: false,
+      showProposalPdf: false,
+      showMusholaPreview: false,
+      waClosingSummary: (programName) =>
+        `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10 dalam *${programName}*. Semoga menjadi amal kebaikan yang berkah dan bermanfaat bagi kita semua. Aamiin.`,
+      waClosingConfirmation: (programName) =>
+        `Jazakumullahu khairan katsiran atas partisipasi dan keikhlasannya dalam mendukung *${programName}*. Semoga menjadi amal kebaikan yang berkah, dilipatgandakan pahalanya, serta dimudahkan rezekinya. Aamiin.`,
+    };
+  }
+
+  if (/(hut|17|kemerdekaan|agustus|lomba|karnaval|festival|acara|halal)/i.test(lower)) {
+    return {
+      key: 'event',
+      label: POSTER_THEME_META.event.label,
+      eyebrowColor: POSTER_THEME_META.event.eyebrowColor,
+      isMusholaProgram: false,
+      showProposalPdf: false,
+      showMusholaPreview: false,
+      waClosingSummary: (programName) =>
+        `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10 dalam memeriahkan *${programName}*. Semoga kegiatan berjalan lancar dan semakin mempererat kebersamaan warga.`,
+      waClosingConfirmation: (programName) =>
+        `Terima kasih atas dukungan dan partisipasinya dalam memeriahkan *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga kegiatan berjalan lancar dan semakin mempererat kebersamaan warga.`,
+    };
+  }
+
+  if (/(kebersihan|keamanan|fogging|jalan|taman|saluran|got|pju|lampu|portal|cctv|kerja\s*bakti)/i.test(lower)) {
+    return {
+      key: 'environment',
+      label: POSTER_THEME_META.environment.label,
+      eyebrowColor: POSTER_THEME_META.environment.eyebrowColor,
+      isMusholaProgram: false,
+      showProposalPdf: false,
+      showMusholaPreview: false,
+      waClosingSummary: (programName) =>
+        `Terima kasih atas kepedulian dan dukungan seluruh warga Perumahan Mabu Park RT. 09 – 10 demi kelancaran *${programName}*. Semoga lingkungan kita semakin nyaman, aman, dan berkah.`,
+      waClosingConfirmation: (programName) =>
+        `Terima kasih atas kepedulian dan dukungan Bapak/Ibu demi kelancaran *${programName}* di lingkungan Perumahan Mabu Park RT. 09 – 10. Semoga lingkungan kita semakin nyaman, aman, dan berkah.`,
+    };
+  }
+
+  return {
+    key: 'general',
+    label: POSTER_THEME_META.general.label,
+    eyebrowColor: POSTER_THEME_META.general.eyebrowColor,
+    isMusholaProgram: false,
+    showProposalPdf: false,
+    showMusholaPreview: false,
+    waClosingSummary: (programName) =>
+      `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10 dalam *${programName}*. Semoga membawa manfaat dan kebaikan bagi kita semua.`,
+    waClosingConfirmation: (programName) =>
+      `Terima kasih atas dukungan dan partisipasi Bapak/Ibu dalam *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga membawa manfaat dan kebaikan bagi kita semua.`,
+  };
+}
+
+export function getProgramTheme(program: Pick<DuesProgram, 'nama' | 'posterTheme'>): ProgramTheme {
+  const autoTheme = getAutoProgramTheme(program);
+  const override = program.posterTheme;
+  if (override && override !== 'auto' && POSTER_THEME_META[override]) {
+    return {
+      ...autoTheme,
+      key: override,
+      label: POSTER_THEME_META[override].label,
+      eyebrowColor: POSTER_THEME_META[override].eyebrowColor,
+    };
+  }
+  return autoTheme;
+}
+
 export function buildWhatsappIuranSummaryMessage(
   program: Pick<DuesProgram, 'nama'>,
   allItems: ResidentPayment[],
@@ -615,7 +751,8 @@ export function buildWhatsappIuranSummaryMessage(
     return `${index + 1}. ${formatWhatsappBlockLabel(w)}${namaPart} ${formatWhatsappNominal(w.totalIuran)}`;
   });
 
-  const programName = program.nama.trim() || 'Iuran Perluasan Musholla Al-Ikhlas Mabu Park';
+  const programName = program.nama.trim() || 'Iuran Warga Perumahan Mabu Park';
+  const theme = getProgramTheme(program);
 
   const sections = [
     `Assalamu'alaikum Wr. Wb.`,
@@ -630,11 +767,15 @@ export function buildWhatsappIuranSummaryMessage(
     '',
     `Cek transparansi, info pembayaran/Belanja lengkap atau sudah transfer tapi belum ada pada catatan yang dikirim pengurus di grup, bisa akses link berikut:`,
     `https://iuranmabu.site`,
+    ...(theme.showProposalPdf
+      ? [
+          '',
+          `Proposal Perluasan & Kanopi Mushola Al-Ikhlas (PDF):`,
+          getProposalPdfUrl(),
+        ]
+      : []),
     '',
-    `Proposal Perluasan & Kanopi Mushola Al-Ikhlas (PDF):`,
-    getProposalPdfUrl(),
-    '',
-    `Terima kasih atas dukungan dan partisipasi seluruh warga Perumahan Mabu Park RT. 09 – 10. Semoga menjadi amal jariyah yang berkah dan bermanfaat bagi kita semua. Aamiin.`,
+    theme.waClosingSummary(programName),
     `Wassalamu'alaikum Wr. Wb.`,
   ];
 
@@ -658,17 +799,7 @@ export function buildWhatsappPaymentConfirmationMessage(
   >,
 ): string {
   const programName = program.nama.trim() || 'Iuran Warga Perumahan Mabu Park';
-  const programLower = programName.toLowerCase();
-  const isReligiousProgram =
-    /(mushol+a|masjid|kanopi|ramadh?an|qurban|idul|lebaran|infaq|wakaf|sedekah|pengajian|maulid|isra|zakat)/i.test(
-      programLower,
-    );
-  const isIndependenceOrEvent =
-    /(hut|17|kemerdekaan|agustus|lomba|karnaval|festival|acara|halal)/i.test(programLower);
-  const isInfrastructureOrClean =
-    /(kebersihan|keamanan|fogging|jalan|taman|saluran|got|pju|lampu|portal|cctv|kerja\s*bakti)/i.test(
-      programLower,
-    );
+  const theme = getProgramTheme(program);
 
   const hasRealNama = !isPlaceholderNama(warga.nama);
   const blockLabel = `${formatWhatsappBlockLabel(warga)} (${warga.rt})`;
@@ -708,24 +839,13 @@ export function buildWhatsappPaymentConfirmationMessage(
   }
   detailLines.push(`• Status : *${statusLabel}*`);
 
-  let closingParagraph: string;
-  if (isReligiousProgram) {
-    closingParagraph = `Jazakumullahu khairan katsiran atas partisipasi dan keikhlasannya dalam mendukung *${programName}*. Semoga menjadi amal jariyah yang berkah, dilipatgandakan pahalanya, serta dimudahkan rezekinya. Aamiin.`;
-  } else if (isIndependenceOrEvent) {
-    closingParagraph = `Terima kasih atas dukungan dan partisipasinya dalam memeriahkan *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga kegiatan berjalan lancar dan semakin mempererat kebersamaan warga.`;
-  } else if (isInfrastructureOrClean) {
-    closingParagraph = `Terima kasih atas kepedulian dan dukungan Bapak/Ibu demi kelancaran *${programName}* di lingkungan Perumahan Mabu Park RT. 09 – 10. Semoga lingkungan kita semakin nyaman, aman, dan berkah.`;
-  } else {
-    closingParagraph = `Terima kasih atas dukungan dan partisipasi Bapak/Ibu dalam *${programName}* Perumahan Mabu Park RT. 09 – 10. Semoga membawa manfaat dan kebaikan bagi kita semua.`;
-  }
-
   const sections = [
     `Assalamu'alaikum Wr. Wb.`,
     `Terima kasih${greetingName}, konfirmasi pembayaran *${programName}* telah kami terima dan tercatat dengan rincian sebagai berikut:`,
     '',
     detailLines.join('\n'),
     '',
-    closingParagraph,
+    theme.waClosingConfirmation(programName),
     '',
     `Cek transparansi & catatan lengkap:`,
     `https://iuranmabu.site`,

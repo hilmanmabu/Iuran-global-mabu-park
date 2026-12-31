@@ -48,14 +48,70 @@
 }
 
 .mabu-bg-canvas {
-  background-color: #F2F6F3;
+  --mabu-canvas-bg: #F2F6F3;
+  --mabu-canvas-rgb: 242, 246, 243;
+  --mabu-glow-top: rgba(22, 101, 52, 0.09);
+  --mabu-glow-1: rgba(217, 179, 98, 0.08);
+  --mabu-glow-2: rgba(21, 128, 61, 0.07);
+  --mabu-dot: rgba(22, 101, 52, 0.07);
+  --mabu-contour: #166534;
+  background-color: var(--mabu-canvas-bg);
   background-image:
-    radial-gradient(ellipse 85% 42% at 50% 0%, rgba(22, 101, 52, 0.09) 0%, rgba(242, 246, 243, 0) 70%),
-    radial-gradient(circle at 12% 28%, rgba(217, 179, 98, 0.08) 0%, rgba(242, 246, 243, 0) 42%),
-    radial-gradient(circle at 88% 72%, rgba(21, 128, 61, 0.07) 0%, rgba(242, 246, 243, 0) 46%),
-    radial-gradient(rgba(22, 101, 52, 0.07) 1px, transparent 1px);
+    radial-gradient(ellipse 85% 42% at 50% 0%, var(--mabu-glow-top) 0%, rgba(var(--mabu-canvas-rgb), 0) 70%),
+    radial-gradient(circle at 12% 28%, var(--mabu-glow-1) 0%, rgba(var(--mabu-canvas-rgb), 0) 42%),
+    radial-gradient(circle at 88% 72%, var(--mabu-glow-2) 0%, rgba(var(--mabu-canvas-rgb), 0) 46%),
+    radial-gradient(var(--mabu-dot) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
   background-position: 0 0, 0 0, 0 0, 0 0;
+  transition: background-color 280ms ease;
+}
+
+.mabu-bg-canvas[data-program-theme="religious"] {
+  --mabu-canvas-bg: #F1F6F5;
+  --mabu-canvas-rgb: 241, 246, 245;
+  --mabu-glow-top: rgba(15, 118, 110, 0.1);
+  --mabu-glow-1: rgba(217, 168, 70, 0.08);
+  --mabu-glow-2: rgba(15, 118, 110, 0.07);
+  --mabu-dot: rgba(15, 118, 110, 0.07);
+  --mabu-contour: #0F766E;
+}
+
+.mabu-bg-canvas[data-program-theme="event"] {
+  --mabu-canvas-bg: #F8F4F3;
+  --mabu-canvas-rgb: 248, 244, 243;
+  --mabu-glow-top: rgba(185, 28, 28, 0.085);
+  --mabu-glow-1: rgba(217, 168, 70, 0.1);
+  --mabu-glow-2: rgba(185, 28, 28, 0.06);
+  --mabu-dot: rgba(185, 28, 28, 0.055);
+  --mabu-contour: #B91C1C;
+}
+
+.mabu-bg-canvas[data-program-theme="environment"] {
+  --mabu-canvas-bg: #F2F5F8;
+  --mabu-canvas-rgb: 242, 245, 248;
+  --mabu-glow-top: rgba(29, 78, 216, 0.08);
+  --mabu-glow-1: rgba(22, 101, 52, 0.07);
+  --mabu-glow-2: rgba(29, 78, 216, 0.06);
+  --mabu-dot: rgba(29, 78, 216, 0.06);
+  --mabu-contour: #1D4ED8;
+}
+
+.mabu-header-veil {
+  background: radial-gradient(
+    ellipse 58% 68% at 50% 38%,
+    rgba(var(--mabu-canvas-rgb), 0.78) 0%,
+    rgba(var(--mabu-canvas-rgb), 0.34) 56%,
+    rgba(var(--mabu-canvas-rgb), 0.06) 100%
+  );
+}
+
+.mabu-header-fade {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--mabu-canvas-rgb), 0) 0%,
+    rgba(var(--mabu-canvas-rgb), 0.75) 55%,
+    var(--mabu-canvas-bg) 100%
+  );
 }
 
 .mabu-surface {
@@ -112,4 +168,198 @@
 .mabu-search-laser:focus-within .mabu-laser-tip {
   animation-duration: 2.2s;
 }
+
+/* Poster Hero Card & Multi-Layer 3D Extruded Typography per Program Theme */
+.mabu-poster-card {
+  position: relative;
+  border-radius: 1.5rem;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 24px 55px -24px rgba(17, 26, 21, 0.42),
+    0 8px 20px -10px rgba(17, 26, 21, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.mabu-poster-overlay {
+  background:
+    radial-gradient(ellipse 75% 70% at 50% 48%, rgba(10, 38, 22, 0.38) 0%, rgba(10, 38, 22, 0.56) 100%),
+    linear-gradient(180deg, rgba(12, 48, 27, 0.32) 0%, rgba(10, 34, 20, 0.18) 50%, rgba(8, 30, 18, 0.52) 100%);
+}
+
+.mabu-poster-card[data-poster-theme="religious"] .mabu-poster-overlay {
+  background:
+    radial-gradient(ellipse 76% 72% at 50% 50%, rgba(6, 40, 38, 0.42) 0%, rgba(4, 26, 26, 0.62) 100%),
+    linear-gradient(180deg, rgba(8, 52, 48, 0.28) 0%, rgba(6, 32, 30, 0.2) 50%, rgba(4, 24, 24, 0.55) 100%);
+}
+
+.mabu-poster-card[data-poster-theme="event"] .mabu-poster-overlay {
+  background:
+    radial-gradient(ellipse 72% 70% at 50% 50%, rgba(92, 14, 14, 0.26) 0%, rgba(72, 10, 10, 0.44) 100%),
+    linear-gradient(180deg, rgba(127, 29, 29, 0.22) 0%, rgba(153, 27, 27, 0.1) 48%, rgba(69, 10, 10, 0.46) 100%);
+}
+
+.mabu-poster-card[data-poster-theme="environment"] .mabu-poster-overlay {
+  background:
+    radial-gradient(ellipse 75% 70% at 50% 48%, rgba(15, 42, 88, 0.32) 0%, rgba(12, 36, 74, 0.52) 100%),
+    linear-gradient(180deg, rgba(20, 62, 128, 0.25) 0%, rgba(15, 48, 86, 0.14) 50%, rgba(10, 32, 60, 0.48) 100%);
+}
+
+.mabu-poster-card[data-poster-theme="general"] .mabu-poster-overlay {
+  background:
+    radial-gradient(ellipse 75% 70% at 50% 48%, rgba(12, 48, 28, 0.38) 0%, rgba(10, 36, 21, 0.54) 100%),
+    linear-gradient(180deg, rgba(16, 62, 36, 0.24) 0%, rgba(12, 42, 24, 0.16) 50%, rgba(8, 32, 18, 0.48) 100%);
+}
+
+.mabu-poster-inner-frame {
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(245, 208, 122, 0.22);
+}
+
+.mabu-poster-card[data-poster-theme="event"] .mabu-poster-inner-frame {
+  border-color: rgba(255, 243, 214, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(254, 202, 202, 0.32);
+}
+
+.mabu-poster-card[data-poster-theme="environment"] .mabu-poster-inner-frame {
+  border-color: rgba(224, 242, 254, 0.52);
+  box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.26);
+}
+
+.mabu-poster-logo-3d {
+  box-shadow:
+    0 10px 24px -6px rgba(0, 0, 0, 0.42),
+    0 4px 0 rgba(13, 62, 33, 0.45),
+    inset 0 2px 3px rgba(255, 255, 255, 0.9);
+}
+
+.mabu-poster-card[data-poster-theme="religious"] .mabu-poster-logo-3d {
+  box-shadow:
+    0 10px 26px -6px rgba(0, 0, 0, 0.48),
+    0 4px 0 rgba(10, 62, 56, 0.55),
+    inset 0 2px 3px rgba(255, 244, 214, 0.9);
+}
+
+.mabu-poster-card[data-poster-theme="event"] .mabu-poster-logo-3d {
+  box-shadow:
+    0 10px 24px -6px rgba(69, 10, 10, 0.48),
+    0 4px 0 rgba(127, 29, 29, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.95);
+}
+
+.mabu-poster-card[data-poster-theme="environment"] .mabu-poster-logo-3d {
+  box-shadow:
+    0 10px 24px -6px rgba(15, 23, 42, 0.45),
+    0 4px 0 rgba(30, 58, 138, 0.5),
+    inset 0 2px 3px rgba(255, 255, 255, 0.95);
+}
+
+.mabu-poster-eyebrow-3d {
+  color: #FEF9E7;
+  background: linear-gradient(180deg, rgba(22, 101, 52, 0.9) 0%, rgba(12, 62, 32, 0.94) 100%);
+  border: 1px solid rgba(253, 230, 138, 0.65);
+  text-shadow:
+    0 1px 0 rgba(7, 45, 23, 0.95),
+    0 2px 3px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 3px 0 rgba(6, 36, 18, 0.72),
+    0 8px 18px -6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mabu-poster-card[data-poster-theme="religious"] .mabu-poster-eyebrow-3d {
+  color: #FEF3C7;
+  background: linear-gradient(180deg, rgba(15, 118, 110, 0.92) 0%, rgba(8, 56, 53, 0.96) 100%);
+  border-color: rgba(251, 191, 36, 0.65);
+  box-shadow:
+    0 3px 0 rgba(4, 34, 32, 0.8),
+    0 8px 18px -6px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 243, 199, 0.35);
+}
+
+.mabu-poster-card[data-poster-theme="event"] .mabu-poster-eyebrow-3d {
+  color: #FFFFFF;
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.94) 0%, rgba(153, 27, 27, 0.96) 100%);
+  border-color: rgba(254, 240, 138, 0.78);
+  box-shadow:
+    0 3px 0 rgba(69, 10, 10, 0.8),
+    0 8px 18px -6px rgba(69, 10, 10, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.mabu-poster-card[data-poster-theme="environment"] .mabu-poster-eyebrow-3d {
+  color: #F0F9FF;
+  background: linear-gradient(180deg, rgba(29, 78, 216, 0.92) 0%, rgba(30, 58, 138, 0.96) 100%);
+  border-color: rgba(186, 230, 253, 0.7);
+  box-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.75),
+    0 8px 18px -6px rgba(15, 23, 42, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mabu-poster-title-3d {
+  color: #FFFFFF;
+  letter-spacing: -0.015em;
+  text-shadow:
+    0 1px 0 #D9EFE0,
+    0 2px 0 #1A7A42,
+    0 3px 0 #146234,
+    0 4px 0 #0F4D29,
+    0 5px 0 #0A381D,
+    0 6px 0 #062613,
+    0 10px 18px rgba(0, 0, 0, 0.48),
+    0 0 28px rgba(253, 230, 138, 0.25);
+}
+
+.mabu-poster-card[data-poster-theme="religious"] .mabu-poster-title-3d {
+  color: #FFFBEB;
+  text-shadow:
+    0 1px 0 #FDE68A,
+    0 2px 0 #0F766E,
+    0 3px 0 #0D5D57,
+    0 4px 0 #094541,
+    0 5px 0 #06302D,
+    0 6px 0 #031E1C,
+    0 12px 22px rgba(0, 0, 0, 0.56),
+    0 0 32px rgba(251, 191, 36, 0.36);
+}
+
+.mabu-poster-card[data-poster-theme="event"] .mabu-poster-title-3d {
+  color: #FFFFFF;
+  text-shadow:
+    0 1px 0 #FEF08A,
+    0 2px 0 #DC2626,
+    0 3px 0 #B91C1C,
+    0 4px 0 #991B1B,
+    0 5px 0 #7F1D1D,
+    0 6px 0 #450A0A,
+    0 12px 22px rgba(69, 10, 10, 0.56),
+    0 0 28px rgba(254, 240, 138, 0.35);
+}
+
+.mabu-poster-card[data-poster-theme="environment"] .mabu-poster-title-3d {
+  color: #FFFFFF;
+  text-shadow:
+    0 1px 0 #E0F2FE,
+    0 2px 0 #2563EB,
+    0 3px 0 #1D4ED8,
+    0 4px 0 #1E40AF,
+    0 5px 0 #1E3A8A,
+    0 6px 0 #0F172A,
+    0 12px 20px rgba(15, 23, 42, 0.5),
+    0 0 26px rgba(186, 230, 253, 0.3);
+}
+
+.mabu-poster-period-3d {
+  color: #FFFBEB;
+  background: rgba(10, 38, 22, 0.62);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.38),
+    0 8px 16px -6px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
 

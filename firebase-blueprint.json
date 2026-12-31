@@ -144,6 +144,24 @@
           "type": "array",
           "description": "Bounded list (max 10) of participation roles for this program."
         },
+        "posterLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional custom eyebrow text shown at the top of the program poster (defaults to Warga Perumahan Mabu Park)."
+        },
+        "posterTheme": {
+          "type": "string",
+          "enum": ["auto", "mushola", "religious", "event", "environment", "general"],
+          "description": "Optional poster background and 3D typography theme override."
+        },
+        "posterBgUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "pattern": "^(|(https?://|/assets/).+)$",
+          "description": "Optional custom background image URL (https/http or local /assets/ path) for the program poster."
+        },
         "createdBy": {
           "type": "string",
           "minLength": 1,

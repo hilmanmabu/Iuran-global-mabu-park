@@ -76,8 +76,7 @@ const PROGRAM_PRESETS: Array<{ label: string; data: ProgramInput }> = [
       nama: 'Iuran 17-an (HUT RI)',
       labelSingkat: 'Iuran 17-an',
       periode: 'Agustus 2026',
-      deskripsi:
-        'Dana bersama warga Perumahan Mabu Park RT. 09 – 10 untuk lomba warga, dekorasi blok, dan malam tasyakuran.',
+      deskripsi: '',
       targetPerRumah: 150000,
       daftarPeran: ['Panitia Lomba', 'Dekorasi', 'Konsumsi', 'Dokumentasi', 'Kebersihan'],
     },

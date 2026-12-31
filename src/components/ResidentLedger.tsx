@@ -43,6 +43,7 @@ import {
   formatDisplayBlok,
   formatRupiah,
   getNormalizedBlokKey,
+  getProgramTheme,
   isForbiddenHouseNumber,
   isPlaceholderNama,
   parseBlokInput,
@@ -1898,6 +1899,7 @@ export function ResidentLedger({
     totalPartisipasiIuran > 0 ||
     allPayments.some((w) => Boolean(w.sumbanganBarang?.trim()));
   const waSummaryUrl = buildWhatsappIuranSummaryUrl(program, allPayments);
+  const programTheme = getProgramTheme(program);
 
   const [quickPicker, setQuickPicker] = useState<QuickPickerRequest | null>(null);
   const openQuickPicker = useCallback((request: QuickPickerRequest) => {
@@ -2406,17 +2408,19 @@ export function ResidentLedger({
                 </a>
               )}
 
-              <a
-                href={MABU_PARK_PROPOSAL_PDF}
-                target="_blank"
-                rel="noopener noreferrer"
-                download="Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf"
-                title="Buka atau unduh PDF Proposal Perluasan & Kanopi Mushola Al-Ikhlas"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#E4D5B1] bg-[#FBF5E4] text-[#6B4A10] hover:bg-[#F4E9CC] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6E1B]"
-              >
-                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Proposal PDF</span>
-              </a>
+              {programTheme.showProposalPdf && (
+                <a
+                  href={MABU_PARK_PROPOSAL_PDF}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download="Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf"
+                  title="Buka atau unduh PDF Proposal Perluasan & Kanopi Mushola Al-Ikhlas"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#E4D5B1] bg-[#FBF5E4] text-[#6B4A10] hover:bg-[#F4E9CC] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6E1B]"
+                >
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Proposal PDF</span>
+                </a>
+              )}
 
               {canDelete && duplicateBlokKeys.size > 0 && (
                 <button
