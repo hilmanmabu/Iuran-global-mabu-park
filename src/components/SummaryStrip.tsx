@@ -37,11 +37,6 @@ export function SummaryStrip({
   const pctSebagian = totalRumah > 0 ? (jumlahSebagian / totalRumah) * 100 : 0;
   const pctBelum = totalRumah > 0 ? (jumlahBelum / totalRumah) * 100 : 0;
 
-  const rataRata = totalRumah > 0 ? Math.round(totalTerkumpul / totalRumah) : 0;
-  const wargaAktifPartisipasi = payments.filter((w) => w.partisipasi.length > 0).length;
-  const persenPartisipasi =
-    totalRumah > 0 ? Math.round((wargaAktifPartisipasi / totalRumah) * 100) : 0;
-
   let totalQrisMushola = 0;
   let countQrisMushola = 0;
   let totalMukholis = 0;
@@ -155,45 +150,10 @@ export function SummaryStrip({
             </div>
           </div>
 
-          {/* Right Metrics & Interactive Status Breakdown */}
-          <div className="lg:col-span-7 min-w-0 p-5 sm:p-7 flex flex-col justify-between gap-6">
-            {/* 3 crisp numeric columns */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-[#5A6B60]">Warga Lunas</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-[#111A15]">
-                  {jumlahLunas}
-                  <span className="text-sm font-normal text-[#68796E]"> / {totalRumah}</span>
-                </p>
-                <p className="text-xs text-[#5A6B60] tabular-nums">
-                  {totalRumah > 0 ? Math.round(pctLunas) : 0}% rumah lunas
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-[#5A6B60]">Target per Rumah</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-[#111A15]">
-                  {formatRupiah(program.targetPerRumah)}
-                </p>
-                <p className="text-xs text-[#5A6B60] tabular-nums">
-                  Rata-rata {formatRupiah(rataRata)}
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-[#5A6B60]">Partisipasi Warga</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-[#111A15]">
-                  {wargaAktifPartisipasi}
-                  <span className="text-sm font-normal text-[#68796E]"> / {totalRumah}</span>
-                </p>
-                <p className="text-xs text-[#15803D] font-medium tabular-nums">
-                  {persenPartisipasi}% aktif membantu
-                </p>
-              </div>
-            </div>
-
+          {/* Right Interactive Status Breakdown */}
+          <div className="lg:col-span-7 min-w-0 p-5 sm:p-7 flex flex-col justify-center">
             {/* Interactive Stacked Payment Proportion Bar */}
-            <div className="space-y-2.5 pt-4 border-t border-[#EEF2EF]">
+            <div className="space-y-2.5">
               <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-[#EEF2EF] gap-0.5">
                 {pctLunas > 0 && (
                   <button

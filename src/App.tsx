@@ -851,7 +851,7 @@ export default function App() {
               src={MABU_PARK_LOGO}
               alt="Logo Mabu Park"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 sm:w-6 sm:h-6 rounded-full object-contain shrink-0"
+              className="w-12 h-12 sm:w-8 sm:h-8 rounded-full object-contain shrink-0"
             />
             <p className="leading-relaxed">
               Warga Perumahan Mabu Park RT. 09 – 10 · Kalanganyar, Lebak ·{' '}
