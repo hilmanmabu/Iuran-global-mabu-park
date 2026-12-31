@@ -1,11 +1,15 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FlaskConical,
+  Lock,
   Pencil,
   Plus,
   Receipt,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Users,
@@ -36,6 +40,7 @@ interface OfficerManagementModalProps {
   payments: ResidentPayment[];
   expenses: ProgramExpense[];
   allPrograms: DuesProgram[];
+  draftPrograms: DuesProgram[];
   officers: OfficerRecord[];
   activeResidentCount: number;
   onClose: () => void;
@@ -49,9 +54,16 @@ interface OfficerManagementModalProps {
     input: ProgramInput,
     setAsActive: boolean,
     copyResidents: boolean,
-  ) => Promise<void>;
+    asDraft?: boolean,
+  ) => Promise<string | undefined | void>;
   onUpdateProgram: (programId: string, input: ProgramInput) => Promise<void>;
   onSetActiveProgram: (programId: string) => Promise<void>;
+  onSelectTrialProgram: (draftId: string) => void;
+  onApproveDraftProgram: (
+    draftId: string,
+    options: { setAsActive: boolean; keepTestPayments: boolean; keepTestExpenses: boolean },
+  ) => Promise<void>;
+  onMoveProgramToDraft: (programId: string) => Promise<void>;
   onDeleteProgram: (programId: string) => Promise<void>;
   onUpdatePublicNames: (adminName: string, bendaharaName: string) => Promise<void>;
   onAddOfficer: (
@@ -130,6 +142,7 @@ export function OfficerManagementModal({
   payments,
   expenses,
   allPrograms,
+  draftPrograms,
   officers,
   activeResidentCount,
   onClose,
@@ -138,6 +151,9 @@ export function OfficerManagementModal({
   onCreateProgram,
   onUpdateProgram,
   onSetActiveProgram,
+  onSelectTrialProgram,
+  onApproveDraftProgram,
+  onMoveProgramToDraft,
   onDeleteProgram,
   onUpdatePublicNames,
   onAddOfficer,
@@ -167,9 +183,15 @@ export function OfficerManagementModal({
   const [progTarget, setProgTarget] = useState(100000);
   const [progDeskripsi, setProgDeskripsi] = useState('');
   const [progPeranText, setProgPeranText] = useState('');
-  const [setAsActive, setSetAsActive] = useState(true);
+  const [asDraft, setAsDraft] = useState(true);
+  const [setAsActive, setSetAsActive] = useState(false);
   const [copyResidents, setCopyResidents] = useState(true);
   const [confirmDeleteProgId, setConfirmDeleteProgId] = useState<string | null>(null);
+  const [pendingApproveDraft, setPendingApproveDraft] = useState<DuesProgram | null>(null);
+  const [accKeepPayments, setAccKeepPayments] = useState(false);
+  const [accKeepExpenses, setAccKeepExpenses] = useState(false);
+  const [accSetAsActive, setAccSetAsActive] = useState(false);
+  const [pendingSwitchActive, setPendingSwitchActive] = useState<DuesProgram | null>(null);
 
   // Public names state
   const [pubAdminName, setPubAdminName] = useState('');
@@ -202,7 +224,8 @@ export function OfficerManagementModal({
       setProgTarget(100000);
       setProgDeskripsi('');
       setProgPeranText('Konsumsi, Perlengkapan, Kebersihan');
-      setSetAsActive(true);
+      setAsDraft(true);
+      setSetAsActive(false);
       setCopyResidents(activeResidentCount > 0);
       setShowProgramForm(true);
     } else {
@@ -210,6 +233,8 @@ export function OfficerManagementModal({
       setEditingProgram(null);
     }
     setConfirmDeleteProgId(null);
+    setPendingApproveDraft(null);
+    setPendingSwitchActive(null);
     setConfirmDeleteOffId(null);
     setPubAdminName(settings?.adminName || 'Ketua RT');
     setPubBendaharaName(settings?.bendaharaName || 'Bendahara Mabu Park');
@@ -285,7 +310,8 @@ export function OfficerManagementModal({
     setProgTarget(100000);
     setProgDeskripsi('');
     setProgPeranText('Konsumsi, Perlengkapan, Kebersihan');
-    setSetAsActive(true);
+    setAsDraft(true);
+    setSetAsActive(false);
     setCopyResidents(activeResidentCount > 0);
     setShowProgramForm(true);
     setErrorMsg(null);
@@ -342,8 +368,15 @@ export function OfficerManagementModal({
         await onUpdateProgram(editingProgram.id, payload);
         setFeedback(`Program "${payload.labelSingkat}" berhasil diperbarui.`);
       } else {
-        await onCreateProgram(payload, setAsActive, copyResidents);
-        setFeedback(`Program baru "${payload.labelSingkat}" berhasil dibuat.`);
+        const shouldActivateNow = !asDraft && setAsActive;
+        await onCreateProgram(payload, shouldActivateNow, copyResidents, asDraft);
+        setFeedback(
+          asDraft
+            ? `Program uji coba "${payload.labelSingkat}" tersimpan secara privat (belum ACC). Warga & Bendahara tidak dapat melihatnya.`
+            : shouldActivateNow
+              ? `Program "${payload.labelSingkat}" berhasil di-ACC dan sekarang tampil sebagai program berjalan.`
+              : `Program "${payload.labelSingkat}" berhasil di-ACC dan ditambahkan ke daftar program.`,
+        );
       }
       setShowProgramForm(false);
       setEditingProgram(null);
@@ -354,15 +387,69 @@ export function OfficerManagementModal({
     }
   };
 
-  const handleActivateProgram = async (prog: DuesProgram) => {
+  const handleConfirmSwitchActive = async () => {
+    if (!pendingSwitchActive) return;
+    const prog = pendingSwitchActive;
     setBusy(true);
     setErrorMsg(null);
     setFeedback(null);
     try {
       await onSetActiveProgram(prog.id);
+      setPendingSwitchActive(null);
       setFeedback(`"${prog.nama}" sekarang aktif dan tampil di papan publik warga.`);
-    } catch {
-      setErrorMsg('Gagal mengganti program aktif.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengganti program aktif.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openApproveDialog = (draft: DuesProgram) => {
+    setAccKeepPayments(false);
+    setAccKeepExpenses(false);
+    setAccSetAsActive(false);
+    setErrorMsg(null);
+    setPendingApproveDraft(draft);
+  };
+
+  const handleConfirmApproveDraft = async () => {
+    if (!pendingApproveDraft) return;
+    const draft = pendingApproveDraft;
+    setBusy(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await onApproveDraftProgram(draft.id, {
+        setAsActive: accSetAsActive,
+        keepTestPayments: accKeepPayments,
+        keepTestExpenses: accKeepExpenses,
+      });
+      setPendingApproveDraft(null);
+      setFeedback(
+        accSetAsActive
+          ? `Program "${draft.labelSingkat}" resmi di-ACC dan sekarang menjadi program berjalan.`
+          : `Program "${draft.labelSingkat}" resmi di-ACC. Program yang sedang berjalan tetap tidak berubah.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyetujui (ACC) program uji coba.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMoveToDraft = async (prog: DuesProgram) => {
+    setBusy(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await onMoveProgramToDraft(prog.id);
+      setFeedback(
+        `Program "${prog.labelSingkat}" ditarik kembali ke Uji Coba (privat, hanya terlihat oleh Ketua RT).`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menarik program ke mode uji coba.',
+      );
     } finally {
       setBusy(false);
     }
@@ -510,13 +597,18 @@ export function OfficerManagementModal({
               setFeedback(null);
               setErrorMsg(null);
             }}
-            className={`pb-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`pb-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
               tab === 'program'
                 ? 'border-[#166534] text-[#166534]'
                 : 'border-transparent text-[#5A6B60] hover:text-[#141C17]'
             }`}
           >
-            Program Iuran ({allPrograms.length})
+            <span>Program Iuran ({allPrograms.length + draftPrograms.length})</span>
+            {draftPrograms.length > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#92400E]">
+                · {draftPrograms.length} uji coba
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -777,8 +869,8 @@ export function OfficerManagementModal({
               {!showProgramForm ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-[#5A6B60]">
-                      Hanya <strong>satu program aktif</strong> yang tampil di papan publik warga.
+                    <p className="text-xs text-[#5A6B60] max-w-md leading-relaxed">
+                      Program baru otomatis masuk ke <strong>Uji Coba privat</strong> (belum ACC) — warga &amp; Bendahara tidak dapat melihatnya, dan <strong>program berjalan tidak berubah</strong> tanpa persetujuan Ketua RT.
                     </p>
                     <button
                       type="button"
@@ -789,6 +881,110 @@ export function OfficerManagementModal({
                       <span>Buat Program Iuran Baru</span>
                     </button>
                   </div>
+
+                  {/* Program Uji Coba — Belum ACC (Privat, Hanya Ketua RT) */}
+                  {draftPrograms.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-[#92400E] shrink-0" aria-hidden="true" />
+                        <p className="text-xs font-bold text-[#92400E]">
+                          Program Uji Coba — Belum ACC ({draftPrograms.length})
+                        </p>
+                        <span className="text-[11px] text-[#785118]">
+                          · Hanya terlihat oleh Ketua RT
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[#F0DFB8] border border-[#E6CA8C] rounded-xl overflow-hidden bg-[#FFFDF7]">
+                        {draftPrograms.map((prog) => {
+                          const isConfirmingDel = confirmDeleteProgId === prog.id;
+                          return (
+                            <div
+                              key={prog.id}
+                              className="p-4 flex flex-col gap-3"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#92400E]">
+                                    <FlaskConical className="w-3 h-3" aria-hidden="true" />
+                                    Belum ACC · Privat
+                                  </span>
+                                  <span className="text-xs text-[#785118]">· {prog.periode}</span>
+                                </div>
+                                <h3 className="text-sm font-semibold text-[#141C17]">
+                                  {prog.nama}
+                                </h3>
+                                <p className="text-xs text-[#6B5A3A] tabular-nums">
+                                  Target {formatRupiah(prog.targetPerRumah)} / rumah
+                                  {prog.deskripsi ? ` · ${prog.deskripsi}` : ''}
+                                </p>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => onSelectTrialProgram(prog.id)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#E5C170] hover:bg-[#FDE68A] rounded-md transition-colors whitespace-nowrap"
+                                >
+                                  <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Uji Coba</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => openApproveDialog(prog)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-md transition-colors whitespace-nowrap"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>ACC &amp; Terbitkan</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => openEditProgramForm(prog)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#394A40] border border-[#CED8D0] bg-white hover:bg-[#F3F6F4] rounded-md transition-colors"
+                                >
+                                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                                  <span>Edit</span>
+                                </button>
+
+                                {isConfirmingDel ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleDeleteProgramConfirm(prog)}
+                                      className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-md"
+                                    >
+                                      Ya, Hapus
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteProgId(null)}
+                                      className="px-2 py-1.5 text-xs text-[#4D5E53] hover:text-[#141C17]"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => setConfirmDeleteProgId(prog.id)}
+                                    title="Hapus program uji coba"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] border border-[#EBCACA] bg-white hover:bg-[#FDF2F2] rounded-md transition-colors"
+                                  >
+                                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                    <span>Hapus</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {allPrograms.length === 0 ? (
                     <div className="p-8 text-center border border-dashed border-[#CED8D0] rounded-xl text-sm text-[#5A6B60]">
@@ -813,7 +1009,7 @@ export function OfficerManagementModal({
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <span className="text-xs font-semibold text-[#15803D] inline-flex items-center gap-1">
                                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                    Sedang Berjalan
+                                    Sedang Berjalan (Sudah ACC)
                                   </span>
                                   <span className="text-xs text-[#5A6B60]">· {prog.periode}</span>
                                 </div>
@@ -866,11 +1062,11 @@ export function OfficerManagementModal({
                           </div>
                         ))}
 
-                      {/* Program Iuran Lainnya / Mendatang / Arsip */}
+                      {/* Program Iuran Lainnya (Sudah ACC) */}
                       {allPrograms.filter((prog) => settings?.activeProgramId !== prog.id).length > 0 && (
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-[#4D5E53]">
-                            Program Iuran Lainnya ({allPrograms.filter((prog) => settings?.activeProgramId !== prog.id).length})
+                            Program Sudah ACC Lainnya ({allPrograms.filter((prog) => settings?.activeProgramId !== prog.id).length})
                           </p>
                           <div className="divide-y divide-[#E6ECE7] border border-[#DCE3DD] rounded-xl overflow-hidden">
                             {allPrograms
@@ -881,7 +1077,7 @@ export function OfficerManagementModal({
                                 return (
                                   <div
                                     key={prog.id}
-                                    className="p-4 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                                    className="p-4 bg-white flex flex-col gap-3"
                                   >
                                     <div className="space-y-1 min-w-0">
                                       <h3 className="text-sm font-semibold text-[#141C17]">
@@ -896,10 +1092,19 @@ export function OfficerManagementModal({
                                       <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => handleActivateProgram(prog)}
+                                        onClick={() => setPendingSwitchActive(prog)}
                                         className="px-3 py-1.5 text-xs font-medium text-[#166534] bg-[#EFF6F1] hover:bg-[#E1EFE5] rounded-md transition-colors whitespace-nowrap"
                                       >
                                         Tampilkan ke Publik
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handleMoveToDraft(prog)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#92400E] border border-[#E6CA8C] bg-[#FFFDF7] hover:bg-[#FEF3C7] rounded-md transition-colors whitespace-nowrap"
+                                      >
+                                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                                        <span>Tarik ke Uji Coba</span>
                                       </button>
                                       <button
                                         type="button"
@@ -1072,18 +1277,63 @@ export function OfficerManagementModal({
                   </div>
 
                   {!editingProgram && (
-                    <div className="space-y-2 pt-1">
-                      <label className="flex items-center gap-2.5 text-xs text-[#2A3830] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={setAsActive}
-                          onChange={(e) => setSetAsActive(e.target.checked)}
-                          className="accent-[#166534]"
-                        />
-                        <span>Langsung jadikan sebagai Program Sedang Berjalan (tampil ke publik)</span>
-                      </label>
+                    <div className="space-y-3 pt-1">
+                      <fieldset className="p-3.5 rounded-xl border border-[#DCE3DD] bg-[#FAFBF9] space-y-2.5">
+                        <legend className="text-xs font-semibold text-[#141C17] px-1">
+                          Status Publikasi &amp; Persetujuan Ketua RT
+                        </legend>
+                        <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                          <input
+                            type="radio"
+                            name="program-mode"
+                            checked={asDraft}
+                            onChange={() => {
+                              setAsDraft(true);
+                              setSetAsActive(false);
+                            }}
+                            className="mt-0.5 accent-[#92400E]"
+                          />
+                          <span>
+                            <strong className="text-[#92400E]">Simpan sebagai Uji Coba — Belum ACC (Direkomendasikan)</strong>
+                            <br />
+                            <span className="text-[11px] text-[#5A6B60]">
+                              Hanya terlihat oleh Ketua RT untuk uji coba kapan saja. Warga &amp; Bendahara tidak dapat melihat, dan program yang sedang berjalan tetap utuh.
+                            </span>
+                          </span>
+                        </label>
+                        <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                          <input
+                            type="radio"
+                            name="program-mode"
+                            checked={!asDraft}
+                            onChange={() => setAsDraft(false)}
+                            className="mt-0.5 accent-[#166534]"
+                          />
+                          <span>
+                            <strong className="text-[#166534]">Langsung ACC &amp; Terbitkan ke Daftar Program Warga</strong>
+                            <br />
+                            <span className="text-[11px] text-[#5A6B60]">
+                              Program langsung dapat dilihat warga &amp; Bendahara di menu Daftar Program.
+                            </span>
+                          </span>
+                        </label>
+                        {!asDraft && (
+                          <label className="ml-6 flex items-start gap-2 text-xs text-[#2A3830] cursor-pointer pt-1 border-t border-[#E6ECE7]">
+                            <input
+                              type="checkbox"
+                              checked={setAsActive}
+                              onChange={(e) => setSetAsActive(e.target.checked)}
+                              className="mt-0.5 accent-[#166534]"
+                            />
+                            <span>
+                              Sekaligus jadikan sebagai <strong>Program Sedang Berjalan</strong> (mengganti tampilan utama papan publik)
+                            </span>
+                          </label>
+                        )}
+                      </fieldset>
+
                       {activeResidentCount > 0 && (
-                        <label className="flex items-center gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                        <label className="flex items-center gap-2.5 text-xs text-[#2A3830] cursor-pointer px-1">
                           <input
                             type="checkbox"
                             checked={copyResidents}
@@ -1091,7 +1341,7 @@ export function OfficerManagementModal({
                             className="accent-[#166534]"
                           />
                           <span>
-                            Salin daftar {activeResidentCount} warga dari program saat ini (status awal: Belum Bayar)
+                            Salin daftar {activeResidentCount} blok warga dari tampilan saat ini (status awal: Belum Bayar)
                           </span>
                         </label>
                       )}
@@ -1112,9 +1362,19 @@ export function OfficerManagementModal({
                     <button
                       type="submit"
                       disabled={busy}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-lg"
+                      className={`px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 rounded-lg ${
+                        !editingProgram && asDraft
+                          ? 'bg-[#B45309] hover:bg-[#92400E]'
+                          : 'bg-[#166534] hover:bg-[#14532D]'
+                      }`}
                     >
-                      {busy ? 'Menyimpan...' : editingProgram ? 'Simpan Perubahan' : 'Buat Program'}
+                      {busy
+                        ? 'Menyimpan...'
+                        : editingProgram
+                          ? 'Simpan Perubahan'
+                          : asDraft
+                            ? 'Simpan Uji Coba (Privat)'
+                            : 'ACC & Terbitkan'}
                     </button>
                   </div>
                 </form>
@@ -1379,6 +1639,135 @@ export function OfficerManagementModal({
           )}
         </div>
       </div>
+
+      {/* Confirmation Dialog: ACC & Terbitkan Draft Program */}
+      {pendingApproveDraft && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#141C17]/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="acc-draft-modal-title"
+          onClick={() => !busy && setPendingApproveDraft(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#DCE3DD] rounded-2xl p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 id="acc-draft-modal-title" className="text-base font-bold text-[#141C17]">
+                ACC &amp; Terbitkan Program?
+              </h3>
+              <p className="text-xs text-[#5A6B60] leading-relaxed">
+                Program <strong className="text-[#141C17]">{pendingApproveDraft.nama}</strong> ({pendingApproveDraft.periode}) akan resmi disetujui Ketua RT dan dapat dilihat oleh warga &amp; Bendahara.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#FAFBF9] border border-[#E6ECE7]">
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={accKeepPayments}
+                  onChange={(e) => setAccKeepPayments(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>
+                  Pertahankan data pembayaran hasil uji coba (kosongkan centang untuk mulai bersih dari nol)
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={accKeepExpenses}
+                  onChange={(e) => setAccKeepExpenses(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>
+                  Pertahankan catatan belanja hasil uji coba
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer pt-2 border-t border-[#E6ECE7]">
+                <input
+                  type="checkbox"
+                  checked={accSetAsActive}
+                  onChange={(e) => setAccSetAsActive(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>
+                  Sekaligus jadikan <strong>Program Sedang Berjalan</strong> (mengganti yang tampil utama ke publik)
+                </span>
+              </label>
+              {!accSetAsActive && (
+                <p className="text-[11px] text-[#15803D] pl-6">
+                  Aman: program yang sedang berjalan saat ini tetap tidak berubah.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPendingApproveDraft(null)}
+                className="px-4 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmApproveDraft()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-lg"
+              >
+                {busy ? 'Memproses...' : 'Ya, ACC & Terbitkan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Dialog: Switch Official Active Running Program */}
+      {pendingSwitchActive && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#141C17]/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="switch-active-modal-title"
+          onClick={() => !busy && setPendingSwitchActive(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#DCE3DD] rounded-2xl p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 id="switch-active-modal-title" className="text-base font-bold text-[#141C17]">
+                Ganti Program Sedang Berjalan?
+              </h3>
+              <p className="text-xs text-[#5A6B60] leading-relaxed">
+                Atas permintaan Ketua RT, tampilan utama papan publik warga akan berpindah ke{' '}
+                <strong className="text-[#141C17]">{pendingSwitchActive.nama}</strong> ({pendingSwitchActive.periode}). Data program sebelumnya tetap tersimpan aman.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPendingSwitchActive(null)}
+                className="px-4 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmSwitchActive()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-lg"
+              >
+                {busy ? 'Mengaktifkan...' : 'Ya, Ganti Program Aktif'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

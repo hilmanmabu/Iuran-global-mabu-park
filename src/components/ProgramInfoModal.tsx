@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FlaskConical,
   FolderKanban,
+  Lock,
   Package,
   Pencil,
   Plus,
@@ -25,13 +28,16 @@ interface ProgramInfoModalProps {
   open: boolean;
   program: DuesProgram;
   allPrograms: DuesProgram[];
+  draftPrograms?: DuesProgram[];
   officialActiveProgramId: string;
   isViewingOfficialActive: boolean;
+  isViewingDraft?: boolean;
   payments: ResidentPayment[];
   expenses: ProgramExpense[];
   canEdit?: boolean;
-  onSelectProgram: (programId: string | null) => void;
+  onSelectProgram: (programId: string | null, isDraft?: boolean) => void;
   onActivateProgram?: (programId: string) => Promise<void>;
+  onApproveDraft?: (draft: DuesProgram) => void;
   onCreateNewProgram?: () => void;
   onManagePrograms?: () => void;
   onManageExpenses?: () => void;
@@ -42,13 +48,16 @@ export function ProgramInfoModal({
   open,
   program,
   allPrograms,
+  draftPrograms = [],
   officialActiveProgramId,
   isViewingOfficialActive,
+  isViewingDraft = false,
   payments,
   expenses,
   canEdit = false,
   onSelectProgram,
   onActivateProgram,
+  onApproveDraft,
   onCreateNewProgram,
   onManagePrograms,
   onManageExpenses,
@@ -56,6 +65,7 @@ export function ProgramInfoModal({
 }: ProgramInfoModalProps) {
   const [isOngoingMinimized, setIsOngoingMinimized] = useState(false);
   const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [pendingActivateProgram, setPendingActivateProgram] = useState<DuesProgram | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -86,11 +96,13 @@ export function ProgramInfoModal({
     return 0;
   });
 
-  const handleActivate = async (progId: string) => {
-    if (!onActivateProgram) return;
+  const handleConfirmActivate = async () => {
+    if (!onActivateProgram || !pendingActivateProgram) return;
+    const progId = pendingActivateProgram.id;
     setActivatingId(progId);
     try {
       await onActivateProgram(progId);
+      setPendingActivateProgram(null);
     } finally {
       setActivatingId(null);
     }
@@ -140,19 +152,37 @@ export function ProgramInfoModal({
           {/* 1. Collapsible Ongoing Program Card (Dapat di-Minimize) */}
           <section
             aria-label="Program Sedang Berjalan"
-            className="rounded-xl border border-[#CBE0D2] bg-white overflow-hidden"
+            className={`rounded-xl border overflow-hidden bg-white ${
+              isViewingDraft ? 'border-[#E6CA8C]' : 'border-[#CBE0D2]'
+            }`}
           >
-            <div className="px-4 py-3.5 bg-[#F4FAF6] flex items-start justify-between gap-3">
+            <div
+              className={`px-4 py-3.5 flex items-start justify-between gap-3 ${
+                isViewingDraft ? 'bg-[#FFFDF7]' : 'bg-[#F4FAF6]'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsOngoingMinimized((prev) => !prev)}
                 aria-expanded={!isOngoingMinimized}
                 className="flex-1 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] rounded-lg"
               >
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-[#15803D]">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#15803D]" aria-hidden="true" />
+                <div
+                  className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold ${
+                    isViewingDraft ? 'text-[#92400E]' : 'text-[#15803D]'
+                  }`}
+                >
+                  {isViewingDraft ? (
+                    <FlaskConical className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#15803D]" aria-hidden="true" />
+                  )}
                   <span>
-                    {isViewingOfficialActive ? 'Program Sedang Berjalan' : 'Program Sedang Dibuka'}
+                    {isViewingDraft
+                      ? 'Uji Coba Ketua RT (Belum ACC · Privat)'
+                      : isViewingOfficialActive
+                        ? 'Program Sedang Berjalan'
+                        : 'Program Sedang Dibuka'}
                   </span>
                   {program.periode && (
                     <span className="font-normal text-[#4D5E53]">· {program.periode}</span>
@@ -352,6 +382,71 @@ export function ProgramInfoModal({
             )}
           </section>
 
+          {/* 1b. Program Uji Coba — Belum ACC (Privat, Hanya Ketua RT) */}
+          {canEdit && draftPrograms.length > 0 && (
+            <section aria-label="Program Uji Coba Ketua RT" className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Lock className="w-4 h-4 text-[#92400E] shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-[#92400E] truncate">
+                    Uji Coba Belum ACC ({draftPrograms.length})
+                  </h3>
+                </div>
+                <span className="text-[11px] text-[#785118]">Hanya Ketua RT</span>
+              </div>
+              <div className="divide-y divide-[#F0DFB8] border border-[#E6CA8C] rounded-xl overflow-hidden bg-[#FFFDF7]">
+                {draftPrograms.map((draft) => {
+                  const isCurrentDraft = isViewingDraft && draft.id === program.id;
+                  return (
+                    <div
+                      key={draft.id}
+                      className={`px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        isCurrentDraft ? 'bg-[#FEF3C7]/60' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-xs sm:text-sm font-semibold text-[#111A15] break-words">
+                          {draft.nama}
+                        </p>
+                        <p className="text-[11px] text-[#6B5A3A] tabular-nums">
+                          {draft.periode} · Target {formatRupiah(draft.targetPerRumah)} / rumah
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {!isCurrentDraft && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectProgram(draft.id, true);
+                              onClose();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#92400E] bg-[#FEF3C7] border border-[#E5C170] hover:bg-[#FDE68A] rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <FlaskConical className="w-3 h-3" aria-hidden="true" />
+                            <span>Uji Coba</span>
+                          </button>
+                        )}
+                        {onApproveDraft && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onApproveDraft(draft);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                            <span>ACC</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* 2. Daftar Semua Program Iuran Mabu Park (Saat ini & Kedepannya) */}
           <section aria-label="Daftar Program Iuran Mabu Park" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -434,7 +529,7 @@ export function ProgramInfoModal({
                         <button
                           type="button"
                           onClick={() => {
-                            onSelectProgram(isOfficialActive ? null : prog.id);
+                            onSelectProgram(isOfficialActive ? null : prog.id, false);
                             onClose();
                           }}
                           className="px-2.5 py-1.5 text-xs font-semibold text-[#166534] bg-[#EFF6F1] hover:bg-[#E1EFE5] rounded-lg transition-colors whitespace-nowrap"
@@ -446,7 +541,7 @@ export function ProgramInfoModal({
                         <button
                           type="button"
                           disabled={Boolean(activatingId)}
-                          onClick={() => handleActivate(prog.id)}
+                          onClick={() => setPendingActivateProgram(prog)}
                           className="px-2.5 py-1.5 text-xs font-medium text-[#394A40] border border-[#CED8D0] bg-white hover:bg-[#F3F6F4] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
                         >
                           {isActivating ? 'Mengaktifkan...' : 'Jadikan Aktif'}
@@ -460,12 +555,56 @@ export function ProgramInfoModal({
 
             {orderedPrograms.length <= 1 && (
               <p className="text-[11px] text-[#5A6B60] leading-relaxed">
-                Program iuran warga Mabu Park lainnya di masa mendatang (seperti Iuran 17-an, Maulidan, Bukber, atau Kas RT) akan tampil di daftar ini.
+                Program iuran warga Mabu Park lainnya di masa mendatang (seperti Iuran 17-an, Maulidan, Bukber, atau Kas RT) akan tampil di daftar ini setelah disetujui Ketua RT.
               </p>
             )}
           </section>
         </div>
       </div>
+
+      {/* Confirmation Dialog before switching the running program */}
+      {pendingActivateProgram && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#111A15]/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-switch-prog-title"
+          onClick={() => !activatingId && setPendingActivateProgram(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white border border-[#DFE6E1] rounded-2xl p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 id="confirm-switch-prog-title" className="text-base font-bold text-[#111A15]">
+                Ganti Program Sedang Berjalan?
+              </h3>
+              <p className="text-xs text-[#5A6B60] leading-relaxed">
+                Papan publik warga akan berpindah ke{' '}
+                <strong className="text-[#111A15]">{pendingActivateProgram.nama}</strong> ({pendingActivateProgram.periode}). Program sebelumnya tetap tersimpan aman.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(activatingId)}
+                onClick={() => setPendingActivateProgram(null)}
+                className="px-3.5 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(activatingId)}
+                onClick={() => void handleConfirmActivate()}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-lg"
+              >
+                {activatingId ? 'Mengaktifkan...' : 'Ya, Jadikan Aktif'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -345,6 +345,7 @@ export interface DuesProgram {
   posterLabel?: string;
   posterTheme?: PosterThemeChoice;
   posterBgUrl?: string;
+  isDraft?: boolean;
   createdBy: string;
   updatedBy: string;
   updatedByName: string;

@@ -457,7 +457,19 @@
     },
     "/programs/{programId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/ProgramExpense" },
-      "description": "Subcollection of shopping/expense records per dues program. Public users may read; Admin and Bendahara may create, update, and delete."
+      "description": "Subcollection of shopping/expense records per dues program. Public users may read; Admin may create, update, and delete."
+    },
+    "/adminDraftPrograms/{draftId}": {
+      "schema": { "$ref": "#/entities/DuesProgram" },
+      "description": "Private staging/trial programs not yet approved (ACC) by Ketua RT. Completely invisible to residents and Bendahara; strictly Admin-only."
+    },
+    "/adminDraftPrograms/{draftId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ResidentPayment" },
+      "description": "Private test payment records for an unapproved draft/trial program. Strictly Admin-only."
+    },
+    "/adminDraftPrograms/{draftId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ProgramExpense" },
+      "description": "Private test expense records for an unapproved draft/trial program. Strictly Admin-only."
     }
   }
 }

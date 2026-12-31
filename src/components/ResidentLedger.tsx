@@ -17,7 +17,6 @@ import {
   FileText,
   LayoutGrid,
   MessageCircle,
-  MoveHorizontal,
   Pencil,
   Plus,
   Search,
@@ -2013,13 +2012,6 @@ export function ResidentLedger({
     setColumnWidths(computeAutoFitWidths(rows, subtotalIuran, canEdit));
   }, [rows, subtotalIuran, canEdit]);
 
-  const handleAutoFitAll = useCallback(() => {
-    const fitted = computeAutoFitWidths(rows, subtotalIuran, canEdit);
-    hasCustomWidthsRef.current = true;
-    setColumnWidths(fitted);
-    saveColumnWidths(fitted);
-  }, [rows, subtotalIuran, canEdit]);
-
   const handleAutoFitColumn = useCallback(
     (key: ColumnKey) => {
       const fittedWidth = measureColumnAutoWidth(key, rows, subtotalIuran, canEdit);
@@ -2409,22 +2401,8 @@ export function ResidentLedger({
               )}
             </div>
 
-            {((viewMode === 'tabel' && rows.length > 0) ||
-              (canDelete && duplicateBlokKeys.size > 0) ||
-              hasActiveFilters) && (
+            {((canDelete && duplicateBlokKeys.size > 0) || hasActiveFilters) && (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {viewMode === 'tabel' && rows.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleAutoFitAll}
-                    title="Sesuaikan lebar semua kolom otomatis mengikuti teks"
-                    className={`${canEdit ? 'hidden md:inline-flex' : 'inline-flex'} items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[#D4DDD6] bg-white text-[#394A40] hover:bg-[#F3F6F4] hover:border-[#9EB3A5] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]`}
-                  >
-                    <MoveHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Sesuaikan Lebar</span>
-                  </button>
-                )}
-
                 {canDelete && duplicateBlokKeys.size > 0 && (
                   <button
                     type="button"

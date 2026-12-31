@@ -338,5 +338,101 @@ service cloud.firestore {
           && isAdmin();
       }
     }
+
+    // --- Collection: /adminDraftPrograms/{draftId} (Private Trial/Unapproved Programs — strictly Ketua RT/Admin ONLY) ---
+    match /adminDraftPrograms/{draftId} {
+      allow get: if isVerifiedUser() && isValidId(draftId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(draftId)
+        && isValidProgram(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(draftId)
+        && isValidProgram(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nama', 'labelSingkat', 'periode', 'deskripsi', 'targetPerRumah',
+          'daftarPeran', 'posterLabel', 'posterTheme', 'posterBgUrl',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(draftId) && isAdmin();
+
+      // --- Subcollection: /adminDraftPrograms/{draftId}/payments/{paymentId} ---
+      match /payments/{paymentId} {
+        allow get: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(paymentId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow list: if isVerifiedUser()
+          && isValidId(draftId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(paymentId)
+          && isValidPayment(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow update: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(paymentId)
+          && isValidPayment(incoming())
+          && incoming().createdAt == existing().createdAt
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'blokGroup', 'nomorRumah', 'blok', 'rt', 'nama', 'statusBayar',
+            'totalIuran', 'sumbanganBarang', 'partisipasi', 'catatan', 'updatedBy', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(paymentId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+      }
+
+      // --- Subcollection: /adminDraftPrograms/{draftId}/expenses/{expenseId} ---
+      match /expenses/{expenseId} {
+        allow get: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(expenseId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow list: if isVerifiedUser()
+          && isValidId(draftId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+        allow update: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(expenseId)
+          && isValidExpense(incoming())
+          && incoming().createdAt == existing().createdAt
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'namaItem', 'nominal', 'keterangan', 'tanggal',
+            'updatedBy', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(draftId)
+          && isValidId(expenseId)
+          && exists(/databases/$(database)/documents/adminDraftPrograms/$(draftId))
+          && isAdmin();
+      }
+    }
   }
 }

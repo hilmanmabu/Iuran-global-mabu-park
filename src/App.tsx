@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  FlaskConical,
   FolderKanban,
   Home,
   Image as ImageIcon,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
@@ -31,6 +34,7 @@ import {
 import { SummaryStrip } from './components/SummaryStrip';
 import {
   DEFAULT_POSTER_LABEL,
+  DuesProgram,
   MABU_PARK_LOGO,
   MABU_PARK_MUSHOLA_PREVIEW,
   MABU_PARK_QRIS_MUKHOLIS,
@@ -76,11 +80,13 @@ export default function App() {
     activeProgram,
     officialActiveProgramId,
     isViewingOfficialActive,
+    isViewingDraft,
     selectViewedProgram,
     payments,
     deletedDefaultSlots,
     expenses,
     allPrograms,
+    draftPrograms,
     officers,
     paymentMethods,
     isLoadingPublic,
@@ -89,6 +95,8 @@ export default function App() {
     updateProgramTitle,
     updateProgramPoster,
     setActiveProgram,
+    approveDraftProgram,
+    moveProgramToDraft,
     deleteProgram,
     savePayment,
     inlineUpdatePayment,
@@ -134,6 +142,38 @@ export default function App() {
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [posterModalOpen, setPosterModalOpen] = useState(false);
   const [posterCustomBgFailed, setPosterCustomBgFailed] = useState(false);
+  const [pendingApproveDraft, setPendingApproveDraft] = useState<DuesProgram | null>(null);
+  const [accKeepPayments, setAccKeepPayments] = useState(false);
+  const [accKeepExpenses, setAccKeepExpenses] = useState(false);
+  const [accSetAsActive, setAccSetAsActive] = useState(false);
+  const [accBusy, setAccBusy] = useState(false);
+  const [accError, setAccError] = useState<string | null>(null);
+
+  const openApproveDraftDialog = (draft: DuesProgram) => {
+    setAccKeepPayments(false);
+    setAccKeepExpenses(false);
+    setAccSetAsActive(false);
+    setAccError(null);
+    setPendingApproveDraft(draft);
+  };
+
+  const handleConfirmApproveDraft = async () => {
+    if (!pendingApproveDraft) return;
+    setAccBusy(true);
+    setAccError(null);
+    try {
+      await approveDraftProgram(pendingApproveDraft.id, {
+        setAsActive: accSetAsActive,
+        keepTestPayments: accKeepPayments,
+        keepTestExpenses: accKeepExpenses,
+      });
+      setPendingApproveDraft(null);
+    } catch (err) {
+      setAccError(err instanceof Error ? err.message : 'Gagal menyetujui (ACC) program.');
+    } finally {
+      setAccBusy(false);
+    }
+  };
 
   useEffect(() => {
     setPosterCustomBgFailed(false);
@@ -540,8 +580,42 @@ export default function App() {
               </div>
             </header>
 
-            {/* Notice when viewing another / archived Mabu Park dues program */}
-            {!isViewingOfficialActive && (
+            {/* Notice when Ketua RT is testing a private unapproved draft or viewing another program */}
+            {isViewingDraft && isAdmin ? (
+              <div className="rounded-xl border border-[#E6CA8C] bg-[#FFFDF7] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm">
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#FEF3C7] border border-[#E5C170] flex items-center justify-center shrink-0">
+                    <FlaskConical className="w-4 h-4 text-[#92400E]" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-bold text-[#92400E] flex flex-wrap items-center gap-1.5">
+                      <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Mode Uji Coba Ketua RT (Belum ACC · Privat)</span>
+                    </p>
+                    <p className="text-[#6B5A3A] leading-snug">
+                      Program <strong className="text-[#111A15]">{renderUnbrokenText(activeProgram.nama)}</strong> tidak terlihat oleh warga &amp; Bendahara. Program yang sedang berjalan tetap utuh.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openApproveDraftDialog(activeProgram)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-white bg-[#166534] hover:bg-[#14532D] rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>ACC &amp; Terbitkan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectViewedProgram(null)}
+                    className="px-3 py-1.5 font-semibold text-[#92400E] bg-white border border-[#E5C170] hover:bg-[#FEF3C7] rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    Kembali ke Program Aktif
+                  </button>
+                </div>
+              </div>
+            ) : !isViewingOfficialActive ? (
               <div className="mabu-surface rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[#394A40]">
                   Sedang menampilkan program lain:{' '}
@@ -555,7 +629,7 @@ export default function App() {
                   Kembali ke Program Aktif
                 </button>
               </div>
-            )}
+            ) : null}
 
             {/* 2. Kedua: Kolom Daftar Iuran Warga */}
             <ResidentLedger
@@ -661,7 +735,7 @@ export default function App() {
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#111A15] bg-white border border-[#C6D8CB] hover:bg-[#FAFBF9] rounded-xl transition-colors whitespace-nowrap"
                       >
                         <FolderKanban className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
-                        <span>Kelola Program ({allPrograms.length})</span>
+                        <span>Kelola Program ({allPrograms.length + draftPrograms.length})</span>
                       </button>
                       <button
                         type="button"
@@ -923,13 +997,16 @@ export default function App() {
         open={publicProgramInfoOpen}
         program={activeProgram}
         allPrograms={allPrograms}
+        draftPrograms={draftPrograms}
         officialActiveProgramId={officialActiveProgramId}
         isViewingOfficialActive={isViewingOfficialActive}
+        isViewingDraft={isViewingDraft}
         payments={payments}
         expenses={expenses}
         canEdit={isAdmin}
-        onSelectProgram={(programId) => selectViewedProgram(programId)}
+        onSelectProgram={(programId, isDraft) => selectViewedProgram(programId, Boolean(isDraft))}
         onActivateProgram={setActiveProgram}
+        onApproveDraft={openApproveDraftDialog}
         onCreateNewProgram={() => {
           setOfficerModalTab('program');
           setOfficerModalNewProgram(true);
@@ -1007,6 +1084,7 @@ export default function App() {
           payments={payments}
           expenses={expenses}
           allPrograms={allPrograms}
+          draftPrograms={draftPrograms}
           officers={officers}
           activeResidentCount={payments.length}
           onClose={() => {
@@ -1018,6 +1096,13 @@ export default function App() {
           onCreateProgram={createProgram}
           onUpdateProgram={updateProgram}
           onSetActiveProgram={setActiveProgram}
+          onSelectTrialProgram={(draftId) => {
+            selectViewedProgram(draftId, true);
+            setOfficerModalOpen(false);
+            setOfficerModalNewProgram(false);
+          }}
+          onApproveDraftProgram={approveDraftProgram}
+          onMoveProgramToDraft={moveProgramToDraft}
           onDeleteProgram={deleteProgram}
           onUpdatePublicNames={updatePublicOfficerNames}
           onAddOfficer={addOfficer}
@@ -1105,6 +1190,95 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* ACC & Terbitkan Confirmation Dialog (triggered from Mode Uji Coba banner or ProgramInfoModal) */}
+      {isAdmin && pendingApproveDraft && (
+        <div
+          className="fixed inset-0 z-50 bg-[#111A15]/45 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="app-acc-draft-title"
+          onClick={() => !accBusy && setPendingApproveDraft(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#DFE6E1] rounded-2xl p-6 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h2 id="app-acc-draft-title" className="text-base font-bold text-[#111A15]">
+                ACC &amp; Terbitkan Program?
+              </h2>
+              <p className="text-xs text-[#5A6B60] leading-relaxed">
+                Program <strong className="text-[#111A15]">{pendingApproveDraft.nama}</strong> ({pendingApproveDraft.periode}) akan resmi disetujui Ketua RT dan dapat dilihat oleh warga &amp; Bendahara.
+              </p>
+            </div>
+
+            {accError && (
+              <div className="p-2.5 rounded-lg bg-[#FDF2F2] border border-[#EBCACA] text-xs font-medium text-[#B91C1C]">
+                {accError}
+              </div>
+            )}
+
+            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#FAFBF9] border border-[#E6ECE7]">
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={accKeepPayments}
+                  onChange={(e) => setAccKeepPayments(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>
+                  Pertahankan data pembayaran hasil uji coba (kosongkan centang untuk mulai bersih dari nol)
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={accKeepExpenses}
+                  onChange={(e) => setAccKeepExpenses(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>Pertahankan catatan belanja hasil uji coba</span>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs text-[#2A3830] cursor-pointer pt-2 border-t border-[#E6ECE7]">
+                <input
+                  type="checkbox"
+                  checked={accSetAsActive}
+                  onChange={(e) => setAccSetAsActive(e.target.checked)}
+                  className="mt-0.5 accent-[#166534]"
+                />
+                <span>
+                  Sekaligus jadikan <strong>Program Sedang Berjalan</strong> (mengganti yang tampil utama ke publik)
+                </span>
+              </label>
+              {!accSetAsActive && (
+                <p className="text-[11px] text-[#15803D] pl-6">
+                  Aman: program yang sedang berjalan saat ini tetap tidak berubah.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={accBusy}
+                onClick={() => setPendingApproveDraft(null)}
+                className="px-3.5 py-2 text-xs font-medium text-[#394A40] bg-white border border-[#CED8D0] hover:bg-[#F3F6F4] rounded-xl"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={accBusy}
+                onClick={() => void handleConfirmApproveDraft()}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 rounded-xl"
+              >
+                {accBusy ? 'Memproses...' : 'Ya, ACC & Terbitkan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

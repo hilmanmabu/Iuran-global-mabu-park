@@ -143,7 +143,9 @@ export function useMabuParkData() {
   const [expensesDoc, setExpensesDoc] = useState<ProgramExpense[]>([]);
 
   const [allProgramsDoc, setAllProgramsDoc] = useState<DuesProgram[]>([]);
+  const [draftProgramsDoc, setDraftProgramsDoc] = useState<DuesProgram[]>([]);
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
+  const [selectedProgramIsDraft, setSelectedProgramIsDraft] = useState(false);
   const [officers, setOfficers] = useState<OfficerRecord[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodRecord[]>([]);
 
@@ -160,8 +162,13 @@ export function useMabuParkData() {
     user?.displayName ||
     (isAdmin1 ? 'Ketua RT' : isAdmin ? 'Ketua RT' : 'Bendahara');
 
+  const isViewingDraft = Boolean(isAdmin && selectedProgramIsDraft && selectedProgramId);
+  const activeCollectionName: 'programs' | 'adminDraftPrograms' = isViewingDraft
+    ? 'adminDraftPrograms'
+    : 'programs';
+
   // True when Firestore has not been initialized by an officer yet; public board shows default ongoing program immediately
-  const isUsingDefaultData = settingsLoaded && !settings;
+  const isUsingDefaultData = !isViewingDraft && settingsLoaded && !settings;
 
   const displaySettings: PublicSettings = settings ?? DEFAULT_PUBLIC_SETTINGS;
   const displayProgram: DuesProgram = isUsingDefaultData
@@ -183,6 +190,7 @@ export function useMabuParkData() {
     : expensesDoc;
   const displayAllPrograms: DuesProgram[] =
     allProgramsDoc.length > 0 ? allProgramsDoc : [DEFAULT_ACTIVE_PROGRAM];
+  const displayDraftPrograms: DuesProgram[] = isAdmin ? draftProgramsDoc : [];
 
   // 1. Auth listener & strict allowlist RBAC lookup (reject any Google account not added by Ketua RT. 10)
   useEffect(() => {
@@ -302,20 +310,45 @@ export function useMabuParkData() {
 
   useEffect(() => {
     setSelectedProgramId(null);
+    setSelectedProgramIsDraft(false);
   }, [officialActiveProgramId]);
 
+  useEffect(() => {
+    if (!isAdmin && selectedProgramIsDraft) {
+      setSelectedProgramId(null);
+      setSelectedProgramIsDraft(false);
+    }
+  }, [isAdmin, selectedProgramIsDraft]);
+
   const selectViewedProgram = useCallback(
-    (programId: string | null) => {
-      if (!programId || programId === officialActiveProgramId) {
+    (programId: string | null, isDraft = false) => {
+      if (isDraft && !isAdmin) return;
+      if (!programId || (!isDraft && programId === officialActiveProgramId)) {
         setSelectedProgramId(null);
+        setSelectedProgramIsDraft(false);
       } else {
         setSelectedProgramId(programId);
+        setSelectedProgramIsDraft(isDraft);
       }
     },
-    [officialActiveProgramId],
+    [officialActiveProgramId, isAdmin],
   );
 
-  // 3. Public listener: active program document
+  const getProgramCollection = useCallback(
+    (programId: string): 'programs' | 'adminDraftPrograms' => {
+      if (
+        isAdmin &&
+        ((selectedProgramIsDraft && selectedProgramId === programId) ||
+          draftProgramsDoc.some((p) => p.id === programId))
+      ) {
+        return 'adminDraftPrograms';
+      }
+      return 'programs';
+    },
+    [isAdmin, selectedProgramIsDraft, selectedProgramId, draftProgramsDoc],
+  );
+
+  // 3. Active / Viewed program document listener (routes strictly to adminDraftPrograms only for Admin trial view)
   useEffect(() => {
     if (!activeProgramId) {
       setActiveProgramDoc(null);
@@ -324,9 +357,10 @@ export function useMabuParkData() {
     }
 
     setProgramLoaded(false);
-    const path = `programs/${activeProgramId}`;
+    const colName = activeCollectionName;
+    const path = `${colName}/${activeProgramId}`;
     const unsub = onSnapshot(
-      doc(db, 'programs', activeProgramId),
+      doc(db, colName, activeProgramId),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as Omit<DuesProgram, 'id'>;
@@ -340,6 +374,7 @@ export function useMabuParkData() {
             id: snap.id,
             ...data,
             deskripsi: cleanDeskripsi,
+            isDraft: colName === 'adminDraftPrograms',
           });
         } else {
           setActiveProgramDoc(null);
@@ -351,9 +386,9 @@ export function useMabuParkData() {
       },
     );
     return unsub;
-  }, [activeProgramId]);
+  }, [activeProgramId, activeCollectionName]);
 
-  // 4. Public listener: active program's payments subcollection
+  // 4. Payments subcollection listener (for active program or Admin trial draft)
   useEffect(() => {
     if (!activeProgramId || !activeProgramDoc) {
       setPaymentsDoc([]);
@@ -362,8 +397,9 @@ export function useMabuParkData() {
     }
 
     setPaymentsLoaded(false);
-    const path = `programs/${activeProgramId}/payments`;
-    const q = query(collection(db, 'programs', activeProgramId, 'payments'), limit(600));
+    const colName = activeCollectionName;
+    const path = `${colName}/${activeProgramId}/payments`;
+    const q = query(collection(db, colName, activeProgramId, 'payments'), limit(600));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -390,17 +426,18 @@ export function useMabuParkData() {
       },
     );
     return unsub;
-  }, [activeProgramId, activeProgramDoc]);
+  }, [activeProgramId, activeProgramDoc, activeCollectionName]);
 
-  // 4b. Public listener: active program's expenses subcollection
+  // 4b. Expenses subcollection listener (for active program or Admin trial draft)
   useEffect(() => {
     if (!activeProgramId || !activeProgramDoc) {
       setExpensesDoc([]);
       return;
     }
 
-    const path = `programs/${activeProgramId}/expenses`;
-    const q = query(collection(db, 'programs', activeProgramId, 'expenses'), limit(200));
+    const colName = activeCollectionName;
+    const path = `${colName}/${activeProgramId}/expenses`;
+    const q = query(collection(db, colName, activeProgramId, 'expenses'), limit(200));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -421,7 +458,7 @@ export function useMabuParkData() {
       },
     );
     return unsub;
-  }, [activeProgramId, activeProgramDoc]);
+  }, [activeProgramId, activeProgramDoc, activeCollectionName]);
 
   // 5. Public listener: all Mabu Park programs list (read-only for residents, managed by officers)
   useEffect(() => {
@@ -456,6 +493,40 @@ export function useMabuParkData() {
     );
     return unsub;
   }, []);
+
+  // 5a. Ketua RT / Admin ONLY listener: private unapproved trial programs (/adminDraftPrograms)
+  useEffect(() => {
+    if (!authReady || !isAdmin) {
+      setDraftProgramsDoc([]);
+      return;
+    }
+
+    const q = query(collection(db, 'adminDraftPrograms'), limit(50));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => {
+          const data = d.data() as Omit<DuesProgram, 'id'>;
+          return {
+            id: d.id,
+            ...data,
+            deskripsi: data.deskripsi || '',
+            isDraft: true,
+          };
+        });
+        list.sort((a, b) => {
+          const tA = a.createdAt?.toMillis?.() ?? 0;
+          const tB = b.createdAt?.toMillis?.() ?? 0;
+          return tB - tA;
+        });
+        setDraftProgramsDoc(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'adminDraftPrograms');
+      },
+    );
+    return unsub;
+  }, [authReady, isAdmin]);
 
   // 5b. Public listener: payment methods (rekening bank & dompet digital)
   useEffect(() => {
@@ -769,7 +840,12 @@ export function useMabuParkData() {
 
   // --- Write Operations ---
   const createProgram = useCallback(
-    async (input: ProgramInput, setAsActive: boolean, copyResidents: boolean) => {
+    async (
+      input: ProgramInput,
+      setAsActive: boolean,
+      copyResidents: boolean,
+      asDraft = true,
+    ) => {
       if (!user || !isAdmin) return;
       const uid = user.uid;
       const actorName = currentOfficerName.slice(0, 80);
@@ -780,10 +856,12 @@ export function useMabuParkData() {
         .slice(0, 10);
 
       const now = serverTimestamp();
+      const targetCol = asDraft ? 'adminDraftPrograms' : 'programs';
+      const shouldActivate = !asDraft && (setAsActive || !settings);
 
       try {
         const batch = writeBatch(db);
-        batch.set(doc(db, 'programs', programId), {
+        batch.set(doc(db, targetCol, programId), {
           nama: input.nama.trim().slice(0, 100),
           labelSingkat: input.labelSingkat.trim().slice(0, 40),
           periode: input.periode.trim().slice(0, 50),
@@ -797,7 +875,7 @@ export function useMabuParkData() {
           updatedAt: now,
         });
 
-        if (setAsActive || !settings) {
+        if (shouldActivate) {
           const settingsRef = doc(db, 'settings', 'public');
           if (settings) {
             batch.update(settingsRef, {
@@ -822,7 +900,7 @@ export function useMabuParkData() {
           const toCopy = persistedPayments.filter((r) => !isDeletedSlotPayment(r)).slice(0, 450);
           for (const resident of toCopy) {
             const newPayId = makePaymentDocId(resident.blokGroup, resident.nomorRumah);
-            batch.set(doc(db, 'programs', programId, 'payments', newPayId), {
+            batch.set(doc(db, targetCol, programId, 'payments', newPayId), {
               blokGroup: resident.blokGroup.slice(0, 10),
               nomorRumah: resident.nomorRumah.slice(0, 10),
               blok: resident.blok.slice(0, 20),
@@ -842,8 +920,10 @@ export function useMabuParkData() {
         }
 
         await batch.commit();
+        return programId;
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `programs/${programId}`);
+        handleFirestoreError(error, OperationType.CREATE, `${targetCol}/${programId}`);
+        return undefined;
       }
     },
     [user, isAdmin, currentOfficerName, settings, persistedPayments],
@@ -852,14 +932,15 @@ export function useMabuParkData() {
   const updateProgram = useCallback(
     async (programId: string, input: ProgramInput) => {
       if (!user || !isAdmin) return;
+      const colName = getProgramCollection(programId);
       const cleanPeran = input.daftarPeran
         .map((p) => p.trim().slice(0, 60))
         .filter(Boolean)
         .slice(0, 10);
-      const path = `programs/${programId}`;
+      const path = `${colName}/${programId}`;
       try {
-        await ensureDatabaseSeeded();
-        await updateDoc(doc(db, 'programs', programId), {
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await updateDoc(doc(db, colName, programId), {
           nama: input.nama.trim().slice(0, 100),
           labelSingkat: input.labelSingkat.trim().slice(0, 40),
           periode: input.periode.trim().slice(0, 50),
@@ -874,7 +955,7 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const updateProgramTitle = useCallback(
@@ -884,10 +965,11 @@ export function useMabuParkData() {
       if (cleanNama.length < 2) return;
       if (cleanNama === displayProgram.nama) return;
 
-      const path = `programs/${programId}`;
+      const colName = getProgramCollection(programId);
+      const path = `${colName}/${programId}`;
       try {
-        await ensureDatabaseSeeded();
-        await updateDoc(doc(db, 'programs', programId), {
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await updateDoc(doc(db, colName, programId), {
           nama: cleanNama,
           updatedBy: user.uid,
           updatedByName: currentOfficerName.slice(0, 80),
@@ -897,7 +979,7 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isAdmin, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, displayProgram.nama, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const updateProgramPoster = useCallback(
@@ -912,10 +994,11 @@ export function useMabuParkData() {
         throw new Error('URL gambar background harus diawali https://, http://, atau /assets/.');
       }
 
-      const path = `programs/${programId}`;
+      const colName = getProgramCollection(programId);
+      const path = `${colName}/${programId}`;
       try {
-        await ensureDatabaseSeeded();
-        await updateDoc(doc(db, 'programs', programId), {
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await updateDoc(doc(db, colName, programId), {
           nama: cleanNama,
           periode: cleanPeriode,
           posterLabel: cleanLabel,
@@ -929,12 +1012,15 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const setActiveProgram = useCallback(
     async (programId: string) => {
       if (!user || !isAdmin) return;
+      if (draftProgramsDoc.some((p) => p.id === programId)) {
+        throw new Error('Program belum di-ACC Ketua RT. Gunakan tombol ACC & Terbitkan terlebih dahulu.');
+      }
       try {
         await ensureDatabaseSeeded();
         await updateDoc(doc(db, 'settings', 'public'), {
@@ -947,19 +1033,245 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, 'settings/public');
       }
     },
-    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, draftProgramsDoc],
+  );
+
+  const approveDraftProgram = useCallback(
+    async (
+      draftId: string,
+      options: { setAsActive: boolean; keepTestPayments: boolean; keepTestExpenses: boolean },
+    ) => {
+      if (!user || !isAdmin) return;
+      const draftRef = doc(db, 'adminDraftPrograms', draftId);
+      const targetRef = doc(db, 'programs', draftId);
+      try {
+        const draftSnap = await getDoc(draftRef);
+        if (!draftSnap.exists()) {
+          throw new Error('Program uji coba tidak ditemukan.');
+        }
+        const draftData = draftSnap.data() as Omit<DuesProgram, 'id'>;
+        const now = serverTimestamp();
+        const uid = user.uid;
+        const actorName = currentOfficerName.slice(0, 80);
+
+        const programPayload: Record<string, unknown> = {
+          nama: (draftData.nama || '').trim().slice(0, 100),
+          labelSingkat: (draftData.labelSingkat || '').trim().slice(0, 40),
+          periode: (draftData.periode || '').trim().slice(0, 50),
+          deskripsi: (draftData.deskripsi || '').trim().slice(0, 400),
+          targetPerRumah: Math.max(
+            0,
+            Math.min(100000000, Math.round(Number(draftData.targetPerRumah) || 0)),
+          ),
+          daftarPeran: Array.isArray(draftData.daftarPeran)
+            ? draftData.daftarPeran.slice(0, 10)
+            : [],
+          createdBy: uid,
+          updatedBy: uid,
+          updatedByName: actorName,
+          createdAt: now,
+          updatedAt: now,
+        };
+        if (typeof draftData.posterLabel === 'string') {
+          programPayload.posterLabel = draftData.posterLabel.slice(0, 80);
+        }
+        if (draftData.posterTheme) {
+          programPayload.posterTheme = draftData.posterTheme;
+        }
+        if (typeof draftData.posterBgUrl === 'string' && isValidPosterBgUrl(draftData.posterBgUrl)) {
+          programPayload.posterBgUrl = draftData.posterBgUrl.slice(0, 2000);
+        }
+
+        const createBatch = writeBatch(db);
+        createBatch.set(targetRef, programPayload);
+        if (options.setAsActive) {
+          const settingsRef = doc(db, 'settings', 'public');
+          if (settings) {
+            createBatch.update(settingsRef, {
+              activeProgramId: draftId,
+              updatedBy: uid,
+              updatedByName: actorName,
+              updatedAt: now,
+            });
+          } else {
+            createBatch.set(settingsRef, {
+              activeProgramId: draftId,
+              adminName: DEFAULT_PUBLIC_SETTINGS.adminName,
+              bendaharaName: DEFAULT_PUBLIC_SETTINGS.bendaharaName,
+              updatedBy: uid,
+              updatedByName: actorName,
+              updatedAt: now,
+            });
+          }
+        }
+        await createBatch.commit();
+
+        // Copy & clean up draft payments
+        const draftPaySnap = await getDocs(
+          query(collection(db, 'adminDraftPrograms', draftId, 'payments'), limit(480)),
+        );
+        if (!draftPaySnap.empty) {
+          const payBatch = writeBatch(db);
+          draftPaySnap.docs.forEach((d) => {
+            if (options.keepTestPayments) {
+              const raw = d.data();
+              payBatch.set(doc(db, 'programs', draftId, 'payments', d.id), {
+                ...raw,
+                updatedBy: uid,
+                updatedByName: actorName,
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+            payBatch.delete(d.ref);
+          });
+          await payBatch.commit();
+        }
+
+        // Copy & clean up draft expenses
+        const draftExpSnap = await getDocs(
+          query(collection(db, 'adminDraftPrograms', draftId, 'expenses'), limit(200)),
+        );
+        if (!draftExpSnap.empty) {
+          const expBatch = writeBatch(db);
+          draftExpSnap.docs.forEach((d) => {
+            if (options.keepTestExpenses) {
+              const raw = d.data();
+              expBatch.set(doc(db, 'programs', draftId, 'expenses', d.id), {
+                ...raw,
+                updatedBy: uid,
+                updatedByName: actorName,
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+            expBatch.delete(d.ref);
+          });
+          await expBatch.commit();
+        }
+
+        await deleteDoc(draftRef);
+
+        if (options.setAsActive) {
+          setSelectedProgramId(null);
+          setSelectedProgramIsDraft(false);
+        } else if (selectedProgramId === draftId && selectedProgramIsDraft) {
+          setSelectedProgramIsDraft(false);
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `programs/${draftId}`);
+        throw error;
+      }
+    },
+    [user, isAdmin, currentOfficerName, settings, selectedProgramId, selectedProgramIsDraft],
+  );
+
+  const moveProgramToDraft = useCallback(
+    async (programId: string) => {
+      if (!user || !isAdmin) return;
+      if (displaySettings.activeProgramId === programId) {
+        throw new Error(
+          'Program yang sedang berjalan tidak dapat ditarik ke Uji Coba. Aktifkan program lain terlebih dahulu.',
+        );
+      }
+      try {
+        const progRef = doc(db, 'programs', programId);
+        const progSnap = await getDoc(progRef);
+        if (!progSnap.exists()) return;
+        const progData = progSnap.data() as Omit<DuesProgram, 'id'>;
+        const now = serverTimestamp();
+        const uid = user.uid;
+        const actorName = currentOfficerName.slice(0, 80);
+
+        const draftPayload: Record<string, unknown> = {
+          nama: (progData.nama || '').trim().slice(0, 100),
+          labelSingkat: (progData.labelSingkat || '').trim().slice(0, 40),
+          periode: (progData.periode || '').trim().slice(0, 50),
+          deskripsi: (progData.deskripsi || '').trim().slice(0, 400),
+          targetPerRumah: Math.max(
+            0,
+            Math.min(100000000, Math.round(Number(progData.targetPerRumah) || 0)),
+          ),
+          daftarPeran: Array.isArray(progData.daftarPeran)
+            ? progData.daftarPeran.slice(0, 10)
+            : [],
+          createdBy: uid,
+          updatedBy: uid,
+          updatedByName: actorName,
+          createdAt: now,
+          updatedAt: now,
+        };
+        if (typeof progData.posterLabel === 'string') {
+          draftPayload.posterLabel = progData.posterLabel.slice(0, 80);
+        }
+        if (progData.posterTheme) {
+          draftPayload.posterTheme = progData.posterTheme;
+        }
+        if (typeof progData.posterBgUrl === 'string' && isValidPosterBgUrl(progData.posterBgUrl)) {
+          draftPayload.posterBgUrl = progData.posterBgUrl.slice(0, 2000);
+        }
+
+        await setDoc(doc(db, 'adminDraftPrograms', programId), draftPayload);
+
+        const paySnap = await getDocs(
+          query(collection(db, 'programs', programId, 'payments'), limit(480)),
+        );
+        if (!paySnap.empty) {
+          const payBatch = writeBatch(db);
+          paySnap.docs.forEach((d) => {
+            payBatch.set(doc(db, 'adminDraftPrograms', programId, 'payments', d.id), {
+              ...d.data(),
+              updatedBy: uid,
+              updatedByName: actorName,
+              createdAt: now,
+              updatedAt: now,
+            });
+            payBatch.delete(d.ref);
+          });
+          await payBatch.commit();
+        }
+
+        const expSnap = await getDocs(
+          query(collection(db, 'programs', programId, 'expenses'), limit(200)),
+        );
+        if (!expSnap.empty) {
+          const expBatch = writeBatch(db);
+          expSnap.docs.forEach((d) => {
+            expBatch.set(doc(db, 'adminDraftPrograms', programId, 'expenses', d.id), {
+              ...d.data(),
+              updatedBy: uid,
+              updatedByName: actorName,
+              createdAt: now,
+              updatedAt: now,
+            });
+            expBatch.delete(d.ref);
+          });
+          await expBatch.commit();
+        }
+
+        await deleteDoc(progRef);
+        if (selectedProgramId === programId) {
+          setSelectedProgramIsDraft(true);
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `programs/${programId}`);
+        throw error;
+      }
+    },
+    [user, isAdmin, currentOfficerName, displaySettings.activeProgramId, selectedProgramId],
   );
 
   const deleteProgram = useCallback(
     async (programId: string) => {
       if (!user || !isAdmin) return;
-      if (displaySettings.activeProgramId === programId) {
+      const colName = getProgramCollection(programId);
+      if (colName === 'programs' && displaySettings.activeProgramId === programId) {
         throw new Error('Aktifkan program lain terlebih dahulu sebelum menghapus program ini.');
       }
-      const path = `programs/${programId}`;
+      const path = `${colName}/${programId}`;
       try {
         const paySnap = await getDocs(
-          query(collection(db, 'programs', programId, 'payments'), limit(480)),
+          query(collection(db, colName, programId, 'payments'), limit(480)),
         );
         if (!paySnap.empty) {
           const batch = writeBatch(db);
@@ -967,19 +1279,23 @@ export function useMabuParkData() {
           await batch.commit();
         }
         const expSnap = await getDocs(
-          query(collection(db, 'programs', programId, 'expenses'), limit(200)),
+          query(collection(db, colName, programId, 'expenses'), limit(200)),
         );
         if (!expSnap.empty) {
           const batch = writeBatch(db);
           expSnap.docs.forEach((d) => batch.delete(d.ref));
           await batch.commit();
         }
-        await deleteDoc(doc(db, 'programs', programId));
+        await deleteDoc(doc(db, colName, programId));
+        if (selectedProgramId === programId) {
+          setSelectedProgramId(null);
+          setSelectedProgramIsDraft(false);
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isAdmin, displaySettings.activeProgramId],
+    [user, isAdmin, displaySettings.activeProgramId, getProgramCollection, selectedProgramId],
   );
 
   const savePayment = useCallback(
@@ -1023,16 +1339,18 @@ export function useMabuParkData() {
 
       const isRealExisting =
         Boolean(existingId) && !existingId?.startsWith(VIRTUAL_PAYMENT_PREFIX);
+      const colName = getProgramCollection(programId);
+      if (colName === 'adminDraftPrograms' && !isAdmin) return;
 
       try {
-        await ensureDatabaseSeeded();
+        if (colName === 'programs') await ensureDatabaseSeeded();
         const batch = writeBatch(db);
 
         if (isRealExisting && existingId) {
-          batch.update(doc(db, 'programs', programId, 'payments', existingId), baseFields);
+          batch.update(doc(db, colName, programId, 'payments', existingId), baseFields);
         } else {
           const newId = makePaymentDocId(cleanGroup, cleanNum);
-          batch.set(doc(db, 'programs', programId, 'payments', newId), {
+          batch.set(doc(db, colName, programId, 'payments', newId), {
             ...baseFields,
             createdAt: now,
           });
@@ -1047,7 +1365,7 @@ export function useMabuParkData() {
             targetDefaultSlot.nomorRumah,
           );
           if (paymentsDoc.some((p) => p.id === targetDelId)) {
-            batch.delete(doc(db, 'programs', programId, 'payments', targetDelId));
+            batch.delete(doc(db, colName, programId, 'payments', targetDelId));
           }
         }
 
@@ -1081,7 +1399,7 @@ export function useMabuParkData() {
                   p.nomorRumah.trim().toUpperCase() === oldDefaultSlot.nomorRumah.toUpperCase(),
               );
               if (!alreadyTombstoned && !hasOtherActiveOnOldSlot) {
-                batch.set(doc(db, 'programs', programId, 'payments', oldDelId), {
+                batch.set(doc(db, colName, programId, 'payments', oldDelId), {
                   blokGroup: oldDefaultSlot.blokGroup.slice(0, 10),
                   nomorRumah: oldDefaultSlot.nomorRumah.slice(0, 10),
                   blok: formatBlokCode(oldDefaultSlot.blokGroup, oldDefaultSlot.nomorRumah).slice(0, 20),
@@ -1107,16 +1425,18 @@ export function useMabuParkData() {
         handleFirestoreError(
           error,
           isRealExisting ? OperationType.UPDATE : OperationType.CREATE,
-          `programs/${programId}/payments/${existingId ?? 'new'}`,
+          `${colName}/${programId}/payments/${existingId ?? 'new'}`,
         );
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+    [user, isOfficer, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc, getProgramCollection],
   );
 
   const quickUpdatePaymentStatus = useCallback(
     async (programId: string, payment: ResidentPayment, nextStatus: StatusBayar, target: number) => {
       if (!user || !isOfficer) return;
+      const colName = getProgramCollection(programId);
+      if (colName === 'adminDraftPrograms' && !isAdmin) return;
       let nextAmount = payment.totalIuran;
       if (nextStatus === 'lunas') {
         nextAmount = target;
@@ -1127,10 +1447,10 @@ export function useMabuParkData() {
       }
 
       const shouldClearKeterangan = nextAmount <= 0 && isPlaceholderNama(payment.nama);
-      const path = `programs/${programId}/payments/${payment.id}`;
+      const path = `${colName}/${programId}/payments/${payment.id}`;
       try {
-        await ensureDatabaseSeeded();
-        await updateDoc(doc(db, 'programs', programId, 'payments', payment.id), {
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await updateDoc(doc(db, colName, programId, 'payments', payment.id), {
           statusBayar: nextStatus,
           totalIuran: nextAmount,
           ...(shouldClearKeterangan ? { catatan: '', partisipasi: [] } : {}),
@@ -1142,7 +1462,7 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded],
+    [user, isOfficer, isAdmin, currentOfficerName, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const inlineUpdatePayment = useCallback(
@@ -1230,18 +1550,21 @@ export function useMabuParkData() {
         updateFields.partisipasi = nextPartisipasi;
       }
 
+      const colName = getProgramCollection(programId);
+      if (colName === 'adminDraftPrograms' && !isAdmin) return;
+
       try {
-        await ensureDatabaseSeeded();
+        if (colName === 'programs') await ensureDatabaseSeeded();
         const batch = writeBatch(db);
         if (isPlaceholder) {
           const newId = makePaymentDocId(nextBlokGroup, nextNomorRumah);
-          batch.set(doc(db, 'programs', programId, 'payments', newId), {
+          batch.set(doc(db, colName, programId, 'payments', newId), {
             ...updateFields,
             partisipasi: nextPartisipasi,
             createdAt: now,
           });
         } else {
-          batch.update(doc(db, 'programs', programId, 'payments', payment.id), updateFields);
+          batch.update(doc(db, colName, programId, 'payments', payment.id), updateFields);
         }
 
         // Remove tombstone if moving onto a previously deleted default slot
@@ -1253,7 +1576,7 @@ export function useMabuParkData() {
             targetDefaultSlot.nomorRumah,
           );
           if (paymentsDoc.some((p) => p.id === targetDelId)) {
-            batch.delete(doc(db, 'programs', programId, 'payments', targetDelId));
+            batch.delete(doc(db, colName, programId, 'payments', targetDelId));
           }
         }
 
@@ -1284,7 +1607,7 @@ export function useMabuParkData() {
                 p.nomorRumah.trim().toUpperCase() === oldDefaultSlot.nomorRumah.toUpperCase(),
             );
             if (!alreadyTombstoned && !hasOtherActiveOnOldSlot) {
-              batch.set(doc(db, 'programs', programId, 'payments', oldDelId), {
+              batch.set(doc(db, colName, programId, 'payments', oldDelId), {
                 blokGroup: oldDefaultSlot.blokGroup.slice(0, 10),
                 nomorRumah: oldDefaultSlot.nomorRumah.slice(0, 10),
                 blok: formatBlokCode(oldDefaultSlot.blokGroup, oldDefaultSlot.nomorRumah).slice(0, 20),
@@ -1309,11 +1632,11 @@ export function useMabuParkData() {
         handleFirestoreError(
           error,
           isPlaceholder ? OperationType.CREATE : OperationType.UPDATE,
-          `programs/${programId}/payments/${payment.id}`,
+          `${colName}/${programId}/payments/${payment.id}`,
         );
       }
     },
-    [user, isOfficer, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+    [user, isOfficer, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc, getProgramCollection],
   );
 
   const deletePayment = useCallback(
@@ -1321,14 +1644,15 @@ export function useMabuParkData() {
       if (!user || !isAdmin) return;
       const isPlaceholder =
         Boolean(payment.isPlaceholder) || payment.id.startsWith(VIRTUAL_PAYMENT_PREFIX);
-      const path = `programs/${programId}/payments/${payment.id}`;
+      const colName = getProgramCollection(programId);
+      const path = `${colName}/${programId}/payments/${payment.id}`;
       try {
-        await ensureDatabaseSeeded();
+        if (colName === 'programs') await ensureDatabaseSeeded();
         const batch = writeBatch(db);
         let hasWrite = false;
 
         if (!isPlaceholder) {
-          batch.delete(doc(db, 'programs', programId, 'payments', payment.id));
+          batch.delete(doc(db, colName, programId, 'payments', payment.id));
           hasWrite = true;
         }
 
@@ -1353,7 +1677,7 @@ export function useMabuParkData() {
           });
           if (!alreadyTombstoned && !hasOtherActiveOnSlot) {
             const now = serverTimestamp();
-            batch.set(doc(db, 'programs', programId, 'payments', delId), {
+            batch.set(doc(db, colName, programId, 'payments', delId), {
               blokGroup: defaultSlot.blokGroup.slice(0, 10),
               nomorRumah: defaultSlot.nomorRumah.slice(0, 10),
               blok: formatBlokCode(defaultSlot.blokGroup, defaultSlot.nomorRumah).slice(0, 20),
@@ -1380,40 +1704,42 @@ export function useMabuParkData() {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, paymentsDoc, getProgramCollection],
   );
 
   const restoreDeletedBlock = useCallback(
     async (programId: string, slot: BlockUnitSlot) => {
       if (!user || !isAdmin) return;
+      const colName = getProgramCollection(programId);
       const delId = makeDeletedSlotDocId(slot.rt, slot.blokGroup, slot.nomorRumah);
-      const path = `programs/${programId}/payments/${delId}`;
+      const path = `${colName}/${programId}/payments/${delId}`;
       try {
-        await ensureDatabaseSeeded();
-        await deleteDoc(doc(db, 'programs', programId, 'payments', delId));
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await deleteDoc(doc(db, colName, programId, 'payments', delId));
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isAdmin, ensureDatabaseSeeded],
+    [user, isAdmin, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const restoreAllDeletedBlocks = useCallback(
     async (programId: string, slots: BlockUnitSlot[]) => {
       if (!user || !isAdmin || slots.length === 0) return;
+      const colName = getProgramCollection(programId);
       try {
-        await ensureDatabaseSeeded();
+        if (colName === 'programs') await ensureDatabaseSeeded();
         const batch = writeBatch(db);
         for (const slot of slots.slice(0, 450)) {
           const delId = makeDeletedSlotDocId(slot.rt, slot.blokGroup, slot.nomorRumah);
-          batch.delete(doc(db, 'programs', programId, 'payments', delId));
+          batch.delete(doc(db, colName, programId, 'payments', delId));
         }
         await batch.commit();
       } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `programs/${programId}/payments`);
+        handleFirestoreError(error, OperationType.DELETE, `${colName}/${programId}/payments`);
       }
     },
-    [user, isAdmin, ensureDatabaseSeeded],
+    [user, isAdmin, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const saveExpense = useCallback(
@@ -1421,6 +1747,7 @@ export function useMabuParkData() {
       if (!user || !isAdmin) return;
       const cleanNama = input.namaItem.trim().slice(0, 120);
       if (!cleanNama) return;
+      const colName = getProgramCollection(programId);
 
       const baseFields = {
         namaItem: cleanNama,
@@ -1436,12 +1763,12 @@ export function useMabuParkData() {
       };
 
       try {
-        await ensureDatabaseSeeded();
+        if (colName === 'programs') await ensureDatabaseSeeded();
         if (existingId) {
-          await updateDoc(doc(db, 'programs', programId, 'expenses', existingId), baseFields);
+          await updateDoc(doc(db, colName, programId, 'expenses', existingId), baseFields);
         } else {
           const newId = makeExpenseDocId(cleanNama);
-          await setDoc(doc(db, 'programs', programId, 'expenses', newId), {
+          await setDoc(doc(db, colName, programId, 'expenses', newId), {
             ...baseFields,
             createdAt: serverTimestamp(),
           });
@@ -1450,25 +1777,26 @@ export function useMabuParkData() {
         handleFirestoreError(
           error,
           existingId ? OperationType.UPDATE : OperationType.CREATE,
-          `programs/${programId}/expenses/${existingId ?? 'new'}`,
+          `${colName}/${programId}/expenses/${existingId ?? 'new'}`,
         );
       }
     },
-    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded],
+    [user, isAdmin, currentOfficerName, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const deleteExpense = useCallback(
     async (programId: string, expenseId: string) => {
       if (!user || !isAdmin) return;
-      const path = `programs/${programId}/expenses/${expenseId}`;
+      const colName = getProgramCollection(programId);
+      const path = `${colName}/${programId}/expenses/${expenseId}`;
       try {
-        await ensureDatabaseSeeded();
-        await deleteDoc(doc(db, 'programs', programId, 'expenses', expenseId));
+        if (colName === 'programs') await ensureDatabaseSeeded();
+        await deleteDoc(doc(db, colName, programId, 'expenses', expenseId));
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, path);
       }
     },
-    [user, isAdmin, ensureDatabaseSeeded],
+    [user, isAdmin, ensureDatabaseSeeded, getProgramCollection],
   );
 
   const updatePublicOfficerNames = useCallback(
@@ -1625,12 +1953,15 @@ export function useMabuParkData() {
     activeProgram: displayProgram,
     officialActiveProgramId: displaySettings.activeProgramId,
     isViewingOfficialActive:
-      !selectedProgramId || selectedProgramId === displaySettings.activeProgramId,
+      !selectedProgramId ||
+      (!isViewingDraft && selectedProgramId === displaySettings.activeProgramId),
+    isViewingDraft,
     selectViewedProgram,
     payments: displayPayments,
     deletedDefaultSlots,
     expenses: displayExpenses,
     allPrograms: displayAllPrograms,
+    draftPrograms: displayDraftPrograms,
     officers,
     paymentMethods,
     isLoadingPublic,
@@ -1640,6 +1971,8 @@ export function useMabuParkData() {
     updateProgramTitle,
     updateProgramPoster,
     setActiveProgram,
+    approveDraftProgram,
+    moveProgramToDraft,
     deleteProgram,
     savePayment,
     quickUpdatePaymentStatus,
