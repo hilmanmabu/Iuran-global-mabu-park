@@ -2320,9 +2320,9 @@ export function ResidentLedger({
             >
               {(
                 [
-                  { value: 'sudah', label: 'Sudah Bayar', count: groupCounts.sudah },
-                  { value: 'belum', label: 'Belum Bayar', count: groupCounts.belum },
-                  { value: 'semua', label: 'Semua', count: groupCounts.semua },
+                  { value: 'sudah', label: 'Sudah Bayar' },
+                  { value: 'belum', label: 'Belum Bayar' },
+                  { value: 'semua', label: 'Semua' },
                 ] as const
               ).map((option) => {
                 const isActive =
@@ -2337,20 +2337,13 @@ export function ResidentLedger({
                     type="button"
                     onClick={() => onStatusFilterChange(option.value)}
                     aria-pressed={isActive}
-                    className={`flex flex-col sm:flex-row items-center justify-center sm:gap-1.5 px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium rounded-lg transition-all whitespace-nowrap text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
+                    className={`flex items-center justify-center px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition-all whitespace-nowrap text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] ${
                       isActive
                         ? 'bg-white text-[#111A15] shadow-xs'
                         : 'text-[#4D5E53] hover:text-[#111A15]'
                     }`}
                   >
                     <span>{option.label}</span>
-                    <span
-                      className={`text-[10px] font-mono tabular-nums ${
-                        isActive ? 'text-[#166534] font-semibold' : 'text-[#68796E]'
-                      }`}
-                    >
-                      ({option.count})
-                    </span>
                   </button>
                 );
               })}
@@ -2394,32 +2387,36 @@ export function ResidentLedger({
                 </button>
               )}
 
-              {hasAnyParticipation && (
-                <a
-                  href={waSummaryUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Bagikan rekap keseluruhan iuran warga yang sudah berpartisipasi ke WhatsApp"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="sm:hidden">Kirim ke WA</span>
-                  <span className="hidden sm:inline">Share Rekap WA ({totalPartisipasiIuran})</span>
-                </a>
-              )}
+              {(hasAnyParticipation || programTheme.showProposalPdf) && (
+                <div className="flex items-center gap-2 flex-nowrap shrink-0">
+                  {hasAnyParticipation && (
+                    <a
+                      href={waSummaryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Bagikan rekap keseluruhan iuran warga yang sudah berpartisipasi ke WhatsApp"
+                      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534]"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="sm:hidden">Kirim ke WA</span>
+                      <span className="hidden sm:inline">Share Rekap WA ({totalPartisipasiIuran})</span>
+                    </a>
+                  )}
 
-              {programTheme.showProposalPdf && (
-                <a
-                  href={MABU_PARK_PROPOSAL_PDF}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download="Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf"
-                  title="Buka atau unduh PDF Proposal Perluasan & Kanopi Mushola Al-Ikhlas"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#E4D5B1] bg-[#FBF5E4] text-[#6B4A10] hover:bg-[#F4E9CC] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6E1B]"
-                >
-                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Proposal PDF</span>
-                </a>
+                  {programTheme.showProposalPdf && (
+                    <a
+                      href={MABU_PARK_PROPOSAL_PDF}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download="Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf"
+                      title="Buka atau unduh PDF Proposal Perluasan & Kanopi Mushola Al-Ikhlas"
+                      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg border border-[#E4D5B1] bg-[#FBF5E4] text-[#6B4A10] hover:bg-[#F4E9CC] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A6E1B]"
+                    >
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Proposal PDF</span>
+                    </a>
+                  )}
+                </div>
               )}
 
               {canDelete && duplicateBlokKeys.size > 0 && (
@@ -2524,17 +2521,34 @@ export function ResidentLedger({
                       ? `${Math.round((subtotalIuran / subtotalTarget) * 1000) / 10}%`
                       : '0%'}
                   </span>
-                  {hasAnyParticipation && (
-                    <a
-                      href={waSummaryUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Bagikan rekap keseluruhan iuran ke WhatsApp"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap"
-                    >
-                      <MessageCircle className="w-3 h-3" aria-hidden="true" />
-                      <span>Kirim ke WA</span>
-                    </a>
+                  {(hasAnyParticipation || programTheme.showProposalPdf) && (
+                    <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
+                      {hasAnyParticipation && (
+                        <a
+                          href={waSummaryUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Bagikan rekap keseluruhan iuran ke WhatsApp"
+                          className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded-md bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                          <span>Kirim ke WA</span>
+                        </a>
+                      )}
+                      {programTheme.showProposalPdf && (
+                        <a
+                          href={MABU_PARK_PROPOSAL_PDF}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download="Proposal_Perluasan_Mushola_Al_Ikhlas_Mabu_Park.pdf"
+                          title="Buka atau unduh PDF Proposal Perluasan & Kanopi Mushola Al-Ikhlas"
+                          className="inline-flex items-center justify-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded-md border border-[#E4D5B1] bg-[#FBF5E4] text-[#6B4A10] hover:bg-[#F4E9CC] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <FileText className="w-3 h-3" aria-hidden="true" />
+                          <span>Proposal PDF</span>
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
